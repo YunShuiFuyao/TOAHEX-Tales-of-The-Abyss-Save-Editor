@@ -85,6 +85,8 @@ namespace TOAHEX
             {
                 if (_datEn != null && _datEn.TryGetValue(id, out var en) && !string.IsNullOrEmpty(en))
                     return en;
+                string dn = Lang.DataName("@cook:" + id);
+                if (!string.IsNullOrEmpty(dn)) return dn;
                 return entry.jp;
             }
             return LanguageConfig.Current == Language.JP ? entry.jp : entry.cn;
@@ -100,7 +102,9 @@ namespace TOAHEX
             if (string.IsNullOrEmpty(keyword)) return new List<(int, string, string)>();
             var kw = keyword.ToLowerInvariant();
             return _data.Value
-                .Where(kv => kv.Value.jp.ToLowerInvariant().Contains(kw) || kv.Value.cn.ToLowerInvariant().Contains(kw))
+                .Where(kv => kv.Value.jp.ToLowerInvariant().Contains(kw) || kv.Value.cn.ToLowerInvariant().Contains(kw)
+                          || (LanguageConfig.Current == Language.EN
+                              && (Lang.DataName("@cook:" + kv.Key) ?? "").ToLowerInvariant().Contains(kw)))
                 .Select(kv => (kv.Key, kv.Value.jp, kv.Value.cn))
                 .ToList();
         }

@@ -13,7 +13,13 @@
             get
             {
                 if (LanguageConfig.Current == Language.EN)
-                    return string.IsNullOrEmpty(EnName) ? JpName : EnName;
+                {
+                    if (!string.IsNullOrEmpty(EnName)) return EnName;
+                    // DAT 不在时（发布版只带 Dictory）从词典名称表取英文名
+                    string dn = Lang.DataName("@item:" + Id);
+                    if (!string.IsNullOrEmpty(dn)) return dn;
+                    return JpName;
+                }
                 return LanguageConfig.Current == Language.JP ? JpName : CnName;
             }
         }

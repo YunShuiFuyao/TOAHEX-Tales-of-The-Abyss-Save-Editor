@@ -109,6 +109,7 @@ namespace TOAHEX
                 {
                     foreach (var entry in KyouritsufuDatabase.GetAll())
                     {
+                        if (entry.Id == 0) continue;   // 0 = (无)，顶部已单独添加，避免重复行
                         if (string.IsNullOrEmpty(entry.Name)) continue;
                         if (entry.Id == _currentId) continue;
                         if (!keywordEmpty && entry.Name.IndexOf(keyword, StringComparison.OrdinalIgnoreCase) < 0)

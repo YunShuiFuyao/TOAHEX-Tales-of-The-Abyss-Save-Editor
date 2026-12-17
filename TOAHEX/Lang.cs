@@ -275,6 +275,15 @@ namespace TOAHEX
             return cur.TryGetValue(cn, out var v) ? v : cn;
         }
 
+        /// <summary>数据名称词条（@item:1 / @cook:0 / @arte:1 / @ad:1 等）；缺失返回 null。</summary>
+        public static string DataName(string key)
+        {
+            if (string.IsNullOrEmpty(key)) return null;
+            var cur = Dict(LanguageConfig.Current);
+            string v;
+            return cur.TryGetValue(key, out v) ? v : null;
+        }
+
         public static int Count(Language l) => Dict(l).Count;
 
         // ---------------------------------------------------------------- 控件树翻译

@@ -179,8 +179,9 @@ namespace TOAHEX
             _itGridCard.SetBounds(pad, gy, W - pad * 2, H - gy - Ui.S(10));
 
             int cx = Ui.S(16);
-            _itCatCap.SetBounds(cx, Ui.S(14), Ui.S(64), Ui.S(34));
-            _itCatSelect.SetBounds(cx + Ui.S(68), Ui.S(14), Ui.S(170), Ui.S(34));
+            int itCatW = Math.Max(Ui.S(64), Ui.TextWidth(_itCatCap.Text ?? "", _itCatCap.Font) + Ui.S(8));
+            _itCatCap.SetBounds(cx, Ui.S(14), itCatW, Ui.S(34));
+            _itCatSelect.SetBounds(cx + itCatW + Ui.S(4), Ui.S(14), Ui.S(170), Ui.S(34));
             int bw1 = Math.Max(Ui.S(116), btnGetAllItems.PreferredWidth(22));
             int bw2 = Math.Max(Ui.S(128), btnGetCategoryItems.PreferredWidth(22));
             int bw3 = Math.Max(Ui.S(116), btnSaveBagState.PreferredWidth(22));
@@ -191,8 +192,10 @@ namespace TOAHEX
             bx -= Ui.S(8) + bw1; btnGetAllItems.SetBounds(bx, Ui.S(15), bw1, bh);
             lblItemWheelHint.SetBounds(Ui.S(16), Ui.S(60), Ui.S(460), Ui.S(28));
             int sfw = Ui.S(240);
-            _itSearchCap.SetBounds(_itToolCard.Width - Ui.S(16) - sfw - Ui.S(44), Ui.S(58), Ui.S(40), Ui.S(32));
-            _itSearchField.SetBounds(_itToolCard.Width - Ui.S(16) - sfw, Ui.S(58), sfw, Ui.S(32));
+            int itSearchW = Math.Max(Ui.S(40), Ui.TextWidth(_itSearchCap.Text ?? "", _itSearchCap.Font) + Ui.S(8));
+            int sfX = _itToolCard.Width - Ui.S(16) - sfw;
+            _itSearchCap.SetBounds(sfX - itSearchW - Ui.S(4), Ui.S(58), itSearchW, Ui.S(32));
+            _itSearchField.SetBounds(sfX, Ui.S(58), sfw, Ui.S(32));
             PlaceTextInHost(_itSearchField, txtItemSearch, Ui.S(10), Ui.S(8));
             dgvItems.SetBounds(Ui.S(10), Ui.S(8), _itGridCard.Width - Ui.S(20), _itGridCard.Height - Ui.S(18));
         }
@@ -248,8 +251,9 @@ namespace TOAHEX
             _fsGridCard.SetBounds(pad, gy, W - pad * 2, maxY - gy - Ui.S(14));
             _fsMaxCard.SetBounds(pad, maxY, W - pad * 2, maxH);
 
-            _fsCharCap.SetBounds(Ui.S(16), Ui.S(15), Ui.S(66), Ui.S(34));
-            _fsCharSelect.SetBounds(Ui.S(86), Ui.S(15), Ui.S(180), Ui.S(34));
+            int fsCapW = Math.Max(Ui.S(66), Ui.TextWidth(_fsCharCap.Text ?? "", _fsCharCap.Font) + Ui.S(8));
+            _fsCharCap.SetBounds(Ui.S(16), Ui.S(15), fsCapW, Ui.S(34));
+            _fsCharSelect.SetBounds(Ui.S(16) + fsCapW + Ui.S(4), Ui.S(15), Ui.S(180), Ui.S(34));
 
             dgvFSChamber.SetBounds(Ui.S(10), Ui.S(8), _fsGridCard.Width - Ui.S(20), _fsGridCard.Height - Ui.S(18));
 
@@ -294,6 +298,7 @@ namespace TOAHEX
 
             _ckRightTitle = RLabel(oldMastery != null ? oldMastery.Text : LangText("熟练度", "熟練度"), 14.5f, true, Ui.Ink, Color.White);
             _ckCharCap = RLabel(oldCharCap != null ? oldCharCap.Text : LangText("角色:", "キャラ:"), 12f, true, Ui.Label, Color.White);
+            _ckCharCap.TextAlign = ContentAlignment.MiddleRight;
             _ckRightCard.Controls.Add(_ckRightTitle); _ckRightCard.Controls.Add(_ckCharCap);
             _ckCharSelect = OverlayCombo(page, cmbCookingChar, true, 12.5f, true);
             _ckRightCard.Controls.Add(_ckCharSelect);
@@ -351,8 +356,10 @@ namespace TOAHEX
 
             int rw = _ckRightCard.Width;
             _ckRightTitle.SetBounds(Ui.S(16), Ui.S(14), Ui.S(120), Ui.S(18));
-            _ckCharCap.SetBounds(rw - Ui.S(16) - Ui.S(190) - Ui.S(44), Ui.S(10), Ui.S(40), Ui.S(30));
-            _ckCharSelect.SetBounds(rw - Ui.S(16) - Ui.S(150), Ui.S(10), Ui.S(150), Ui.S(30));
+            int ckCharSelW = Ui.S(150);
+            int ckCapW = Math.Max(Ui.S(40), Ui.TextWidth(_ckCharCap.Text ?? "", _ckCharCap.Font) + Ui.S(8));
+            _ckCharSelect.SetBounds(rw - Ui.S(16) - ckCharSelW, Ui.S(10), ckCharSelW, Ui.S(30));
+            _ckCharCap.SetBounds(_ckCharSelect.Left - Ui.S(6) - ckCapW, Ui.S(10), ckCapW, Ui.S(30));
 
             int colW = (rw - Ui.S(32) - Ui.S(14)) / 2;
             int top = Ui.S(56);

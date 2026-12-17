@@ -17,9 +17,16 @@ namespace TOAHEX
                 {
                     if (LanguageConfig.Current == Language.EN)
                     {
+                        if (Id == 0) return Lang.T("(无)", "(なし)");
                         var item = ItemDatabase.GetById(Id);
-                        if (item != null && !string.IsNullOrEmpty(item.EnName)) return item.EnName;
-                        return JpName;
+                        if (item != null)
+                        {
+                            if (!string.IsNullOrEmpty(item.EnName)) return item.EnName;
+                            string dn = Lang.DataName("@item:" + Id);
+                            if (!string.IsNullOrEmpty(dn)) return dn;
+                        }
+                        string own = Lang.DataName("@core:" + Id);
+                        return !string.IsNullOrEmpty(own) ? own : JpName;
                     }
                     return LanguageConfig.Current == Language.JP ? JpName : CnName;
                 }

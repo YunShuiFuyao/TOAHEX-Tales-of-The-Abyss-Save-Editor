@@ -318,7 +318,15 @@ namespace TOAHEX
             if (!_data.Value.TryGetValue(id, out var entry)) return "???";
             string name;
             if (LanguageConfig.Current == Language.EN)
-                name = (_datEn != null && _datEn.TryGetValue(id, out var en) && !string.IsNullOrEmpty(en)) ? en : entry.jp;
+            {
+                if (_datEn != null && _datEn.TryGetValue(id, out var en) && !string.IsNullOrEmpty(en))
+                    name = en;
+                else
+                {
+                    string dn = Lang.DataName("@arte:" + id);
+                    name = !string.IsNullOrEmpty(dn) ? dn : entry.jp;
+                }
+            }
             else
                 name = LanguageConfig.Current == Language.JP ? entry.jp : entry.cn;
             return LocalizePlaceholder(name);
@@ -386,7 +394,9 @@ namespace TOAHEX
             var kw = keyword.ToLowerInvariant();
             return _data.Value
                 .Where(kv => kv.Value.jp.ToLowerInvariant().Contains(kw) || kv.Value.cn.ToLowerInvariant().Contains(kw)
-                          || (_datEn != null && _datEn.TryGetValue(kv.Key, out var en) && en != null && en.ToLowerInvariant().Contains(kw)))
+                          || (_datEn != null && _datEn.TryGetValue(kv.Key, out var en) && en != null && en.ToLowerInvariant().Contains(kw))
+                          || (LanguageConfig.Current == Language.EN
+                              && (Lang.DataName("@arte:" + kv.Key) ?? "").ToLowerInvariant().Contains(kw)))
                 .Select(kv => (kv.Key, kv.Value.jp, kv.Value.cn))
                 .ToList();
         }
