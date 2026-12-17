@@ -91,10 +91,10 @@ namespace TOAHEX
         {
             Load();
             LoadPreference();
-            _origin.Clear();
-            _itemOrigin.Clear();
-            _comboOrigin.Clear();
-            _gridOrigin.Clear();
+            // ⚠ 不能清空 _origin 等缓存：它们保存的是控件"最初构建时的中文原文"键，
+            // 与词典内容无关。若此时控件正显示其他语言的译文，清空会让下一次
+            // ApplyTree 把译文当作原文捕获，之后无论怎么切换都译不回中文
+            // （表现为顶栏中文、页面卡片仍英文的混搭）。重新加载词典只需重载字典 + 重刷控件。
             LanguageConfig.RaiseChanged();
         }
 

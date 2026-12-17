@@ -18,6 +18,10 @@ namespace TOAHEX
         private ushort[] _arteIds = new ushort[4];
         private uint _currentTitleIndex;
         private Image[] _charPortraits;
+        private Image[] _cookIcons;
+        // 附加技能搜索：_adSkillIds 为当前显示行 → 技能 ID(0..87) 映射，过滤时不能再用行号当技能号
+        private string _adSkillFilter = "";
+        private int[] _adSkillIds;
         private ItemWheelFilter _itemWheelFilter;
 
         public MainForm()
@@ -31,6 +35,7 @@ namespace TOAHEX
             RefreshFSChamberColumnItems();
             if (cmbFSCharSelect != null && cmbFSCharSelect.Items.Count > 0)
                 cmbFSCharSelect.SelectedIndex = 0;   // 触发 LoadFSChamberData，必须在构建期之后
+            RefreshRedesignTexts();
 
             SetControlsEnabled(false);
             LoadCharPortraits();
@@ -70,11 +75,302 @@ namespace TOAHEX
                 && idx >= 0 && idx < subStoryTab.TabPages.Count)
                 subStoryTab.SelectedIndex = idx;
 
+            // 隐藏的子页模型没有原生句柄通知：手动同步自绘标签条与子页显示
+            try
+            {
+                if (_cSubTabs != null) { _cSubTabs.RefreshView(); ShowCharSubPage(); }
+                if (_stTabs != null) { _stTabs.RefreshView(); ShowStorySubPage(); }
+            }
+            catch { }
+
             if (Environment.GetEnvironmentVariable("TOAHEX_DIALOG") == "rename")
             {
                 var t2 = new System.Windows.Forms.Timer { Interval = 1500 };
                 t2.Tick += (s3, e3) => { t2.Stop(); menuEditCharName_Click(this, EventArgs.Empty); };
                 t2.Start();
+            }
+            // 自检：打开转换窗体后切语言，验证独立窗体文本随语言刷新
+            if (Environment.GetEnvironmentVariable("TOAHEX_DIALOG") == "convertlang")
+            {
+                var t2 = new System.Windows.Forms.Timer { Interval = 1200 };
+                int step = 0;
+                t2.Tick += (s3, e3) =>
+                {
+                    t2.Stop();
+                    string seq = Environment.GetEnvironmentVariable("TOAHEX_CONVERT_LANG") ?? "en";
+                    var f = new ConvertPs2Form(null, null, this.Icon);
+                    f.Show(this); // 非模态，便于随后切语言验证文本刷新
+                    LanguageConfig.Current = seq == "cn" ? Language.CN : Language.EN;
+                };
+                t2.Start();
+            }
+            // 自检：弹出多行错误提示框（截图核对正文不被截断）
+            if (Environment.GetEnvironmentVariable("TOAHEX_DIALOG") == "sizeerr")
+            {
+                var te = new System.Windows.Forms.Timer { Interval = 1400 };
+                te.Tick += (s3, e3) =>
+                {
+                    te.Stop();
+                    UiMessageBox.Show(this, LangText("文件大小不匹配！\n3DS：TOA_XXX应为49120字节，TOASYS应为1860字节。\nPS2：主存档应为49096字节，系统存档应为1832字节。", "ファイルサイズが一致しません！\n3DS：TOA_XXXは49120バイト、TOASYSは1860バイト。\nPS2：メインは49096バイト、システムは1832バイト。"), LangText("错误", "エラー"), MessageBoxIcon.Error);
+                };
+                te.Start();
+            }
+            // 自检：验证用户样本新功能（掉落率开关 / 角色状态 / 卢克发型）读写
+            if (Environment.GetEnvironmentVariable("TOAHEX_DIALOG") == "newfeat")
+            {
+                var tf = new System.Windows.Forms.Timer { Interval = 1600 };
+                tf.Tick += (s3, e3) =>
+                {
+                    tf.Stop();
+                    try
+                    {
+                        string root = Environment.GetEnvironmentVariable("TOAHEX_SAMPLE_ROOT");
+                        if (string.IsNullOrEmpty(root)) root = @"C:\Users\Administrator\Desktop\1";
+                        // 1) 掉落率（实测修正）：关=flag清零→checked=false；开=flag置位→checked=true
+                        LoadSaveFile(Path.Combine(root, @"道具掉落率100%\关\TOA_001"));
+                        UiLog("NEWFEAT drop 关 checked=" + chkDropRate.Checked + " flag=" + _saveData.ReadGlobalFlag(SaveOffsets.GLOBAL_FLAG_DROP_RATE_100));
+                        LoadSaveFile(Path.Combine(root, @"道具掉落率100%\开\TOA_000"));
+                        UiLog("NEWFEAT drop 开 checked=" + chkDropRate.Checked + " flag=" + _saveData.ReadGlobalFlag(SaveOffsets.GLOBAL_FLAG_DROP_RATE_100));
+                        chkDropRate.Checked = false; // 写回关：flag 应变 0
+                        UiLog("NEWFEAT drop after uncheck flag=" + _saveData.ReadGlobalFlag(SaveOffsets.GLOBAL_FLAG_DROP_RATE_100));
+                        // 2) 状态：读 Poison 样本 → 下拉应=中毒(2)；改成 石化(4) → 字节 0x08
+                        LoadSaveFile(Path.Combine(root, @"角色状态\Poison\TOA_002"));
+                        UiLog("NEWFEAT status poison sel=" + cmbCharStatus.SelectedIndex + " byte=" + _saveData.ReadU8(_saveData.GetCharBaseOffset(1) + SaveOffsets.CHAR_STATUS));
+                        cmbCharStatus.SelectedIndex = 4;
+                        UiLog("NEWFEAT status set 4 byte=" + _saveData.ReadU8(_saveData.GetCharBaseOffset(1) + SaveOffsets.CHAR_STATUS));
+                        // 3) 发型：短=1/1/1 长=0/0/0；双击切换
+                        LoadSaveFile(Path.Combine(root, @"长发短发\短发\TOA_000"));
+                        UiLog("NEWFEAT hair 短 short=" + IsLukeShortHair() + " hdr8C=" + _saveData.ReadU32(SaveOffsets.HEADER_LUKE_HAIR_FLAG) + " var152=" + _saveData.ReadU32(SaveOffsets.SCRIPT_VARS + 152 * 8) + " text=" + (_stHairItem != null ? _stHairItem.Text : "null"));
+                        lblHair_DoubleClick(this, EventArgs.Empty);
+                        UiLog("NEWFEAT hair after dbl short=" + IsLukeShortHair() + " hdr8C=" + _saveData.ReadU32(SaveOffsets.HEADER_LUKE_HAIR_FLAG) + " var152=" + _saveData.ReadU32(SaveOffsets.SCRIPT_VARS + 152 * 8) + " text=" + (_stHairItem != null ? _stHairItem.Text : "null"));
+                        LoadSaveFile(Path.Combine(root, @"长发短发\长发\TOA_001"));
+                        UiLog("NEWFEAT hair 长 short=" + IsLukeShortHair());
+                        // 4) 完整交叉比对：把短发样本切成"长发"，应与长发样本的关键字段一致
+                        LoadSaveFile(Path.Combine(root, @"长发短发\短发\TOA_000"));
+                        SetLukeShortHair(false);
+                        byte[] refLong = File.ReadAllBytes(Path.Combine(root, @"长发短发\长发\TOA_001"));
+                        UiLog("NEWFEAT hair->长 vs ref: 8C=" + _saveData.ReadU32(SaveOffsets.HEADER_LUKE_HAIR_FLAG) + "/" + BitConverter.ToUInt32(refLong, 0x8C)
+                            + " f2005=" + _saveData.ReadGlobalFlag(2005) + "/" + ((refLong[0x312] >> 5) & 1)
+                            + " c1+15=" + _saveData.ReadU8(_saveData.GetCharBaseOffset(1) + SaveOffsets.CHAR_HAIR_MODEL) + "/" + refLong[0x7E5]
+                            + " var152=" + _saveData.ReadU32(SaveOffsets.SCRIPT_VARS + 152 * 8) + "/" + BitConverter.ToUInt32(refLong, 0x3065));
+                        // 5) 状态：把 Normal 切成"中毒"，应与 Poison 样本状态字节 + var774 一致
+                        LoadSaveFile(Path.Combine(root, @"角色状态\Normal\TOA_000"));
+                        cmbCharStatus.SelectedIndex = 2;
+                        byte[] refPois = File.ReadAllBytes(Path.Combine(root, @"角色状态\Poison\TOA_002"));
+                        int fx = SaveOffsets.SCRIPT_VAR_ENTRY_BASE + SaveOffsets.SCRIPT_VAR_STATUS_FX * 8;
+                        UiLog("NEWFEAT poison vs ref: 858=" + _saveData.ReadU8(_saveData.GetCharBaseOffset(1) + SaveOffsets.CHAR_STATUS) + "/" + refPois[0x858]
+                            + " fxType=" + _saveData.ReadU16(fx) + "/" + BitConverter.ToUInt16(refPois, fx)
+                            + " fxHigh=" + _saveData.ReadU16(fx + 2) + "/" + BitConverter.ToUInt16(refPois, fx + 2)
+                            + " fxVal=" + _saveData.ReadU32(fx + 4) + "/" + BitConverter.ToUInt32(refPois, fx + 4));
+                        // 6) 语言切换不得改写存档：切到英文再读回状态字节
+                        int stBefore = _saveData.ReadU8(_saveData.GetCharBaseOffset(1) + SaveOffsets.CHAR_STATUS);
+                        LanguageConfig.Current = Language.EN;
+                        int stAfter = _saveData.ReadU8(_saveData.GetCharBaseOffset(1) + SaveOffsets.CHAR_STATUS);
+                        UiLog("NEWFEAT lang switch status byte: before=" + stBefore + " after=" + stAfter);
+                        // 7) 角色按索引寻址（非显示名）：逐个角色设置状态，切语言后字节不得串位
+                        foreach (Language lang in new[] { Language.CN, Language.JP, Language.EN })
+                        {
+                            LanguageConfig.Current = lang;
+                            for (int ci = 0; ci < 7; ci++)
+                            {
+                                cmbCharSelect.SelectedIndex = ci;
+                                cmbCharStatus.SelectedIndex = ci % 7 + 1;
+                                int off1 = _saveData.GetCharBaseOffset(ci + 1) + SaveOffsets.CHAR_STATUS;
+                                byte want = (byte)CHAR_STATUS_BITS[ci % 7 + 1];
+                                byte got = _saveData.ReadU8(off1);
+                                int offOther = _saveData.GetCharBaseOffset((ci % 7) + 1) + SaveOffsets.CHAR_STATUS;
+                                UiLog("NEWFEAT lang=" + lang + " sel=" + ci + " name=" + cmbCharSelect.Text + " want=" + want + " got=" + got + " prevCharByte=" + _saveData.ReadU8(offOther));
+                            }
+                        }
+                    }
+                    catch (Exception ex2) { UiLog("NEWFEAT error: " + ex2); }
+                };
+                tf.Start();
+            }
+            // 自检：切成卢克长发并显示角色页（核对新立绘联动）
+            if (Environment.GetEnvironmentVariable("TOAHEX_DIALOG") == "longhair")
+            {
+                var tl = new System.Windows.Forms.Timer { Interval = 3200 };
+                tl.Tick += (s3, e3) =>
+                {
+                    tl.Stop();
+                    try
+                    {
+                        SetLukeShortHair(false);
+                        UiLog("LONGHAIR hook short=" + IsLukeShortHair());
+                        LoadCharPortraits();
+                        UiLog("LONGHAIR hook portrait0=" + (_charPortraits != null && _charPortraits[0] != null));
+                        tabControl.SelectedTab = tabCharacter;
+                    }
+                    catch { }
+                };
+                tl.Start();
+            }
+            // 自检：弹出主题化「保存成功」提示框（截图核对新 UI）
+            if (Environment.GetEnvironmentVariable("TOAHEX_DIALOG") == "savedlg")
+            {
+                var t2 = new System.Windows.Forms.Timer { Interval = 1500 };
+                t2.Tick += (s3, e3) => { t2.Stop(); ShowSaveSuccess(_saveData != null ? _saveData.FilePath : "TOA_000"); };
+                t2.Start();
+            }
+            if (Environment.GetEnvironmentVariable("TOAHEX_DIALOG") == "opendlg" || Environment.GetEnvironmentVariable("TOAHEX_DIALOG") == "asdlg")
+            {
+                bool asMode = Environment.GetEnvironmentVariable("TOAHEX_DIALOG") == "asdlg";
+                var t2 = new System.Windows.Forms.Timer { Interval = 1500 };
+                t2.Tick += (s3, e3) =>
+                {
+                    t2.Stop();
+                    if (asMode) UiFileDialog.SaveAs(this, _saveData != null ? _saveData.FilePath : null);
+                    else UiFileDialog.Open(this, _saveData != null ? _saveData.FilePath : null);
+                };
+                t2.Start();
+            }
+            // 自检：称号/装备选择器（可带 TOAHEX_DLG_TEXT 预填搜索词）与附加技能搜索
+            string dlgKind = Environment.GetEnvironmentVariable("TOAHEX_DIALOG");
+            if (dlgKind == "titledlg" || dlgKind == "equipdlg")
+            {
+                var td = new System.Windows.Forms.Timer { Interval = 1500 };
+                td.Tick += (s3, e3) =>
+                {
+                    td.Stop();
+                    try
+                    {
+                        Form dlg;
+                        if (dlgKind == "titledlg") dlg = new TitleSelectForm(1);
+                        else
+                        {
+                            int cur = (_saveData != null && _saveData.Type == SaveType.ToaXxx)
+                                ? _saveData.ReadU16(_saveData.GetCharBaseOffset(1) + SaveOffsets.CHAR_EQUIP_ARRAY) : 0;
+                            dlg = new EquipSelectForm(1, 0, cur);
+                        }
+                        string pre = Environment.GetEnvironmentVariable("TOAHEX_DLG_TEXT");
+                        if (!string.IsNullOrEmpty(pre))
+                        {
+                            var fld = dlg.GetType().GetField("txtSearch", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                            var tb = fld != null ? fld.GetValue(dlg) as TextBox : null;
+                            if (tb != null) tb.Text = pre;
+                        }
+                        dlg.Show(this);
+                    }
+                    catch { }
+                };
+                td.Start();
+            }
+            if (dlgKind == "adsearch")
+            {
+                var ta = new System.Windows.Forms.Timer { Interval = 1500 };
+                ta.Tick += (s3, e3) =>
+                {
+                    ta.Stop();
+                    try
+                    {
+                        string pre = Environment.GetEnvironmentVariable("TOAHEX_DLG_TEXT") ?? "";
+                        if (txtAdSkillSearch != null) txtAdSkillSearch.Text = pre;
+                        UiLog("ADSEARCH text=" + pre + " rows=" + clbADSkills.Items.Count
+                            + " ids=" + (_adSkillIds != null ? string.Join(",", _adSkillIds.Select(x => x.ToString()).ToArray()) : "null"));
+                        if (clbADSkills.Items.Count > 0 && _saveData != null && _saveData.Type == SaveType.ToaXxx)
+                        {
+                            bool before = clbADSkills.GetItemChecked(0);
+                            clbADSkills.SetItemChecked(0, !before);
+                            BeginInvoke(new Action(() =>
+                            {
+                                try
+                                {
+                                    int ci = cmbCharSelect.SelectedIndex + 1;
+                                    byte[] ab = _saveData.ReadBytes(_saveData.GetCharBaseOffset(ci) + SaveOffsets.CHAR_AD_SKILL, SaveOffsets.CHAR_AD_SKILL_SIZE);
+                                    int sid0 = _adSkillIds != null && _adSkillIds.Length > 0 ? _adSkillIds[0] : 0;
+                                    bool bit = (ab[sid0 / 8] & (1 << (sid0 % 8))) != 0;
+                                    UiLog("ADSEARCH toggle id=" + sid0 + " before=" + before + " bitAfter=" + bit);
+                                }
+                                catch (Exception ex) { UiLog("ADSEARCH toggle err " + ex.Message); }
+                            }));
+                        }
+                    }
+                    catch (Exception ex) { UiLog("ADSEARCH err " + ex.Message); }
+                };
+                ta.Start();
+            }
+
+            // 自检：拖放遮罩预览 / 模拟拖入并释放
+            if (Environment.GetEnvironmentVariable("TOAHEX_DROP_PREVIEW") == "1")
+            {
+                var tv = new System.Windows.Forms.Timer { Interval = 1500 };
+                tv.Tick += (s3, e3) =>
+                {
+                    tv.Stop();
+                    try { ShowDropOverlay(Environment.GetEnvironmentVariable("TOAHEX_DROP_FILE") ?? "TOA_000"); }
+                    catch (Exception ex) { UiLog("DROP preview err " + ex.Message); }
+                };
+                tv.Start();
+            }
+            if (Environment.GetEnvironmentVariable("TOAHEX_DROP_SIM") == "1")
+            {
+                var ts = new System.Windows.Forms.Timer { Interval = 1600 };
+                ts.Tick += (s3, e3) =>
+                {
+                    ts.Stop();
+                    try
+                    {
+                        string path = Environment.GetEnvironmentVariable("TOAHEX_OPEN") ?? "";
+                        var data = new DataObject(DataFormats.FileDrop, new[] { path });
+                        System.Reflection.ConstructorInfo ctor = null;
+                        foreach (var c in typeof(DragEventArgs).GetConstructors(System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Public))
+                        {
+                            if (c.GetParameters().Length == 6) { ctor = c; break; }
+                        }
+                        var ps = ctor.GetParameters();
+                        object dataArg = ps[0].ParameterType.IsInstanceOfType(data) ? (object)data
+                            : (ps[0].ParameterType.IsInstanceOfType((System.Runtime.InteropServices.ComTypes.IDataObject)data)
+                                ? (object)(System.Runtime.InteropServices.ComTypes.IDataObject)data : null);
+                        UiLog("DROPSIM ctor=" + ps[0].ParameterType.FullName + " dataArg=" + (dataArg != null));
+                        var ev = (DragEventArgs)ctor.Invoke(new object[] { dataArg, 0, 10, 10, DragDropEffects.Copy, DragDropEffects.Copy });
+                        MainForm_DragEnter(this, ev);
+                        UiLog("DROPSIM afterEnter overlay=" + (_dropOverlay != null && _dropOverlay.Visible) + " effect=" + ev.Effect + " file=" + (_dropOverlay != null ? _dropOverlay.FileName : "-"));
+                        MainForm_DragOver(this, ev);
+                        MainForm_DragDrop(this, ev);
+                        UiLog("DROPSIM afterDrop overlay=" + (_dropOverlay != null && _dropOverlay.Visible) + " loaded=" + (_saveData != null ? _saveData.FilePath : "null"));
+                    }
+                    catch (Exception ex) { UiLog("DROPSIM err " + ex); }
+                };
+                ts.Start();
+            }
+
+            // 自检：全局页数值磁贴共享编辑器（TOAHEX_EDIT_NUM=1 进入编辑态预览；TOAHEX_EDIT_NUM_COMMIT=1 提交校验）
+            if (Environment.GetEnvironmentVariable("TOAHEX_EDIT_NUM") == "1")
+            {
+                var te = new System.Windows.Forms.Timer { Interval = 1600 };
+                te.Tick += (s3, e3) =>
+                {
+                    te.Stop();
+                    try
+                    {
+                        if (_gTiles.Count > 0)
+                        {
+                            BeginGlobalNumberEdit(_gTiles[0]);
+                            UiLog("EDITNUM begin visible=" + (_gNumEditor != null && _gNumEditor.Visible) + " text=" + (_gNumEditor != null ? _gNumEditor.Text : "-"));
+                        }
+                    }
+                    catch (Exception ex) { UiLog("EDITNUM err " + ex.Message); }
+                };
+                te.Start();
+            }
+            if (Environment.GetEnvironmentVariable("TOAHEX_EDIT_NUM_COMMIT") == "1")
+            {
+                var tc = new System.Windows.Forms.Timer { Interval = 1700 };
+                tc.Tick += (s3, e3) =>
+                {
+                    tc.Stop();
+                    try
+                    {
+                        if (_gTiles.Count > 0) BeginGlobalNumberEdit(_gTiles[0]);
+                        if (_gNumEditor != null) _gNumEditor.Text = "12345";
+                        CommitGlobalNumberEdit();
+                        UiLog("EDITNUM commit gald=" + numGald.Value + " save=" + (_saveData != null ? _saveData.Gald.ToString() : "-")
+                            + " editorVisible=" + (_gNumEditor != null && _gNumEditor.Visible));
+                    }
+                    catch (Exception ex) { UiLog("EDITNUM commit err " + ex.Message); }
+                };
+                tc.Start();
             }
 
             // 运行时切换语言自检（验证 ApplyTree + 动态列表重建）
@@ -92,11 +388,39 @@ namespace TOAHEX
                 timer.Start();
             }
 
+            // 自检：模拟"重新加载词典"后再切语言，验证 _origin 缓存不被译文污染
+            if (Environment.GetEnvironmentVariable("TOAHEX_RELOAD") == "1")
+            {
+                var rt = new System.Windows.Forms.Timer { Interval = 800 };
+                rt.Tick += (s2, e2) => { rt.Stop(); Lang.Reload(); };
+                rt.Start();
+            }
+
+            // 自检：反复切换语言序列（如 TOAHEX_SWITCH_SEQ=en,cn,en,cn），验证多次切换后文本不漂移
+            string switchSeq = Environment.GetEnvironmentVariable("TOAHEX_SWITCH_SEQ");
+            if (!string.IsNullOrEmpty(switchSeq))
+            {
+                var arr = switchSeq.Split(',').Select(s => s.Trim().ToLowerInvariant()).ToArray();
+                int seqMs;
+                if (!int.TryParse(Environment.GetEnvironmentVariable("TOAHEX_SWITCH_SEQ_MS"), out seqMs)) seqMs = 400;
+                var seqTimer = new System.Windows.Forms.Timer { Interval = seqMs };
+                int si = 0;
+                seqTimer.Tick += (s2, e2) =>
+                {
+                    if (si >= arr.Length) { seqTimer.Stop(); return; }
+                    string sv = arr[si++];
+                    LanguageConfig.Current = sv == "jp" ? Language.JP : sv == "en" ? Language.EN : Language.CN;
+                };
+                seqTimer.Start();
+            }
+
             // 界面文本转储（自检多语言漏翻：单次切换 vs 原生启动逐控件 diff）
             string dumpTo = Environment.GetEnvironmentVariable("TOAHEX_DUMP");
             if (!string.IsNullOrEmpty(dumpTo))
             {
-                var t3 = new System.Windows.Forms.Timer { Interval = 2600 };
+                int dumpMs;
+                if (!int.TryParse(Environment.GetEnvironmentVariable("TOAHEX_DUMP_MS"), out dumpMs)) dumpMs = 2600;
+                var t3 = new System.Windows.Forms.Timer { Interval = dumpMs };
                 t3.Tick += (s4, e4) =>
                 {
                     t3.Stop();
@@ -122,7 +446,11 @@ namespace TOAHEX
         private void OnLanguageChanged(object sender, EventArgs e)
         {
             Lang.SavePreference();
-            Lang.ApplyTree(this);
+            // ApplyTree 会重译隐藏的状态 ComboBox 并把 SelectedIndex 先清 -1 再恢复，
+            // 这两次事件不能当作用户改状态写回存档。
+            _suppressStatusWrite = true;
+            try { Lang.ApplyTree(this); }
+            finally { _suppressStatusWrite = false; }
             RefreshAllUI();
         }
 
@@ -179,7 +507,7 @@ namespace TOAHEX
 
         private void RefreshAllUI()
         {
-            this.Text = LangText("TOAHEX v1.1.5 - Tales of the Abyss Save Editor", "TOAHEX v1.1.5 - Tales of the Abyss Save Editor");
+            this.Text = LangText("TOAHEX v1.2.0 - Tales of the Abyss Save Editor", "TOAHEX v1.2.0 - Tales of the Abyss Save Editor");
             menuFile.Text = LangText("文件", "ファイル");
             menuFileOpen.Text = LangText("打开", "開く");
             menuFileSave.Text = LangText("保存", "保存");
@@ -232,6 +560,8 @@ namespace TOAHEX
                 try { LoadToasysData(); } catch { }
                 UpdateStatusBar();   // 切语言后恢复“平台/路径/校验和”状态栏
             }
+            RefreshRedesignTexts();
+            if (_saveData == null) { try { UpdateStatusBar(); } catch { } }
         }
 
         /// <summary>
@@ -245,6 +575,7 @@ namespace TOAHEX
         private void RelocalizeDynamicLists()
         {
             try { RefreshCategoryCombo(); } catch { }
+            try { RefreshSidePageCombo(); } catch { }
             try { RebuildADSkillList(); } catch { }
             try { RebuildCookingList(); } catch { }
             try { RebuildStoryChapterCombo(); } catch { }
@@ -281,76 +612,37 @@ namespace TOAHEX
             using (var aboutForm = new Form())
             {
                 aboutForm.Text = LangText("关于", "バージョン情報");
-                aboutForm.StartPosition = FormStartPosition.CenterParent;
-                aboutForm.FormBorderStyle = FormBorderStyle.FixedDialog;
-                aboutForm.MaximizeBox = false;
-                aboutForm.MinimizeBox = false;
-                aboutForm.Size = new Size(380, 300);
+                UiDialogKit.PrepareForm(aboutForm, 430, 336);
                 try { aboutForm.Icon = this.Icon; } catch { }
 
-                var picIcon = new PictureBox();
-                bool imageLoaded = false;
-                try
-                {
-                    string iconPath = System.IO.Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Icon", "pen.png");
-                    if (System.IO.File.Exists(iconPath))
-                    {
-                        picIcon.Image = Image.FromFile(iconPath);
-                        imageLoaded = true;
-                    }
-                }
-                catch { }
-                
-                if (!imageLoaded)
-                {
-                    try
-                    {
-                        var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream("TOAHEX.Icon.pen.png");
-                        if (stream != null)
-                        {
-                            picIcon.Image = Image.FromStream(stream);
-                            imageLoaded = true;
-                        }
-                    }
-                    catch { }
-                }
-                
-                if (!imageLoaded)
-                {
-                    try { picIcon.Image = this.Icon?.ToBitmap(); } catch { }
-                }
-                picIcon.SizeMode = PictureBoxSizeMode.CenterImage;
-                picIcon.Size = new Size(48, 48);
-                picIcon.Location = new Point(20, 20);
-                aboutForm.Controls.Add(picIcon);
+                var logo = new UiImageBox { Picture = LoadBrandLogo(), BackColor = Ui.Paper };
+                logo.SetBounds(Ui.S(24), Ui.S(10), Ui.S(382), Ui.S(96));
+                aboutForm.Controls.Add(logo);
 
                 var lblInfo = new Label();
-                lblInfo.Text = LangText(
-                    "TOAHEX\nTales of the Abyss Save Editor\n\n作者: 云水扶摇|passerby",
-                    "TOAHEX\nTales of the Abyss Save Editor\n\n作者: 云水扶摇|passerby");
-                lblInfo.Location = new Point(80, 20);
-                lblInfo.Size = new Size(270, 80);
+                lblInfo.Text = LangText("TOAHEX v1.2.0 · Tales of the Abyss Save Editor\n作者: 云水扶摇|passerby",
+                    "TOAHEX v1.2.0 · Tales of the Abyss Save Editor\n作者: 云水扶摇|passerby");
+                lblInfo.AutoSize = false;
+                lblInfo.TextAlign = ContentAlignment.MiddleCenter;
+                lblInfo.Font = Ui.Font(12f);
+                lblInfo.ForeColor = Ui.Hex("#3A4942");
+                lblInfo.BackColor = Ui.Paper;
+                lblInfo.UseMnemonic = false;
+                lblInfo.SetBounds(Ui.S(16), Ui.S(112), Ui.S(398), Ui.S(46));
                 aboutForm.Controls.Add(lblInfo);
 
-                var lblGithub = new LinkLabel();
-                lblGithub.Text = LangText("项目仓库", "プロジェクトリポジトリ");
-                lblGithub.Location = new Point(80, 105);
-                lblGithub.Size = new Size(270, 20);
-                lblGithub.LinkClicked += (s, args) => { try { System.Diagnostics.Process.Start("https://github.com/yunshuifuyao-ship-it/TOAHEX-Tales-of-The-Abyss-Save-Editor"); } catch { } };
-                aboutForm.Controls.Add(lblGithub);
+                var btnGithub = new UiButton { Kind = UiButtonKind.Link, Text = LangText("项目仓库 · GitHub", "プロジェクトリポジトリ · GitHub"), Font = Ui.Font(12f, true), BackColor = Ui.Paper };
+                btnGithub.SetBounds(Ui.S(16), Ui.S(164), Ui.S(398), Ui.S(28));
+                btnGithub.Click += (s, args) => { try { System.Diagnostics.Process.Start("https://github.com/yunshuifuyao-ship-it/TOAHEX-Tales-of-The-Abyss-Save-Editor"); } catch { } };
+                aboutForm.Controls.Add(btnGithub);
 
-                var lblDonate = new LinkLabel();
-                lblDonate.Text = LangText("捐赠（爱发电）", "寄付（愛発電）");
-                lblDonate.Location = new Point(80, 130);
-                lblDonate.Size = new Size(270, 20);
-                lblDonate.LinkClicked += (s, args) => { try { System.Diagnostics.Process.Start("https://ifdian.net/a/YunShuifuyao"); } catch { } };
-                aboutForm.Controls.Add(lblDonate);
+                var btnDonate = new UiButton { Kind = UiButtonKind.Link, Text = LangText("捐赠（爱发电）", "寄付（愛発電）"), Font = Ui.Font(12f, true), BackColor = Ui.Paper };
+                btnDonate.SetBounds(Ui.S(16), Ui.S(194), Ui.S(398), Ui.S(28));
+                btnDonate.Click += (s, args) => { try { System.Diagnostics.Process.Start("https://ifdian.net/a/YunShuifuyao"); } catch { } };
+                aboutForm.Controls.Add(btnDonate);
 
-                var btnOk = new Button();
-                btnOk.Text = LangText("确定", "OK");
-                btnOk.Size = new Size(80, 26);
-                btnOk.Location = new Point(140, 220);
-                btnOk.DialogResult = DialogResult.OK;
+                var btnOk = new UiButton { Kind = UiButtonKind.Primary, Text = LangText("确定", "OK"), Font = Ui.Font(12.5f, true), BackColor = Ui.Paper, DialogResult = DialogResult.OK };
+                btnOk.SetBounds((Ui.S(430) - Ui.S(104)) / 2, Ui.S(240), Ui.S(104), Ui.S(34));
                 aboutForm.Controls.Add(btnOk);
                 aboutForm.AcceptButton = btnOk;
 
@@ -362,6 +654,7 @@ namespace TOAHEX
         {
             _charPortraits = new Image[7];
             string[] names = { "luke", "tear", "jade", "anise", "guy", "natalia", "asch" };
+            if (!IsLukeShortHair()) names[0] = "luke_long"; // 卢克长发用游戏原生立绘
             for (int i = 0; i < 7; i++)
             {
                 try
@@ -383,6 +676,60 @@ namespace TOAHEX
                 }
                 catch { }
             }
+            try { Ui.ClearAvatarCache(); } catch { }
+            try { RefreshGlobalSummary(); } catch { }
+            try { RefreshCharacterSummary(); } catch { }
+        }
+
+        /// <summary>游戏"料理图鉴"里的 20 个实际料理图标（Icon/cook_icons.png，5 列 × 4 行，每格 96×96，
+        /// 按料理 ID 0-19 顺序排布；来源为游戏料理图鉴截图抠图，颜色与形状与游戏一致）。
+        /// 缺资源时返回全 null 数组。</summary>
+        private Image[] EnsureCookIcons()
+        {
+            if (_cookIcons != null) return _cookIcons;
+            Bitmap atlas = null;
+            try
+            {
+                var asm = Assembly.GetExecutingAssembly();
+                using (var stream = asm.GetManifestResourceStream("TOAHEX.Icon.cook_icons.png"))
+                {
+                    if (stream != null)
+                    {
+                        using (var raw = Image.FromStream(stream)) atlas = new Bitmap(raw);
+                    }
+                }
+            }
+            catch { }
+            if (atlas == null)
+            {
+                try
+                {
+                    string path = Path.Combine(Application.StartupPath, "Icon", "cook_icons.png");
+                    if (File.Exists(path))
+                    {
+                        using (var raw = Image.FromFile(path)) atlas = new Bitmap(raw);
+                    }
+                }
+                catch { }
+            }
+            var icons = new Image[20];
+            if (atlas != null)
+            {
+                try
+                {
+                    const int cell = 96;
+                    for (int i = 0; i < 20; i++)
+                    {
+                        int col = i % 5, row = i / 5;
+                        icons[i] = atlas.Clone(new Rectangle(col * cell, row * cell, cell, cell),
+                            System.Drawing.Imaging.PixelFormat.Format32bppArgb);
+                    }
+                }
+                catch { }
+                try { atlas.Dispose(); } catch { }
+            }
+            _cookIcons = icons;
+            return _cookIcons;
         }
 
         private void LoadDatData()
@@ -430,7 +777,7 @@ namespace TOAHEX
             var data = new SaveData();
             if (!data.Load(filePath))
             {
-                MessageBox.Show(LangText("文件大小不匹配！\n3DS：TOA_XXX应为49120字节，TOASYS应为1860字节。\nPS2：主存档应为49096字节，系统存档应为1832字节。", "ファイルサイズが一致しません！\n3DS：TOA_XXXは49120バイト、TOASYSは1860バイト。\nPS2：メインは49096バイト、システムは1832バイト。"), LangText("错误", "エラー"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+                UiMessageBox.Show(this, LangText("文件大小不匹配！\n3DS：TOA_XXX应为49120字节，TOASYS应为1860字节。\nPS2：主存档应为49096字节，系统存档应为1832字节。", "ファイルサイズが一致しません！\n3DS：TOA_XXXは49120バイト、TOASYSは1860バイト。\nPS2：メインは49096バイト、システムは1832バイト。"), LangText("错误", "エラー"), MessageBoxIcon.Error);
                 return;
             }
 
@@ -438,7 +785,7 @@ namespace TOAHEX
             bool checksumOk = _saveData.VerifyChecksum();
             if (!checksumOk)
             {
-                MessageBox.Show(LangText("校验和验证失败！存档可能已损坏或被其他工具修改。\n仍可编辑，但请谨慎操作。", "チェックサム検証失敗！セーブデータが破損しているか、他のツールで変更された可能性があります。\n編集は可能ですが、慎重に操作してください。"), LangText("警告", "警告"), MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                UiMessageBox.Show(this, LangText("校验和验证失败！存档可能已损坏或被其他工具修改。\n仍可编辑，但请谨慎操作。", "チェックサム検証失敗！セーブデータが破損しているか、他のツールで変更された可能性があります。\n編集は可能ですが、慎重に操作してください。"), LangText("警告", "警告"), MessageBoxIcon.Warning);
             }
 
             SetControlsEnabled(true);
@@ -501,20 +848,36 @@ namespace TOAHEX
         {
             try
             {
-                using (var dlg = new OpenFileDialog())
-                {
-                    // TOASB 为游戏备份存档（sub_36C4C0 使用 "TOASB%03d" 命名，格式与 TOA_*/TOASYS 相同，按大小识别）
-                    // BISLPS-25586_TOA_* 为 PS2 虚拟记忆卡(VMCD)提取的主存档（文件夹内同名文件，49096B，按大小识别平台）
-                    dlg.Filter = LangText("TOA存档文件|TOA_*;TOASYS;TOASB*;BISLPS-*|所有文件|*.*", "TOAセーブファイル|TOA_*;TOASYS;TOASB*;BISLPS-*|すべてのファイル|*.*");
-                    dlg.Title = LangText("打开存档文件", "セーブファイルを開く");
-                    if (dlg.ShowDialog() != DialogResult.OK) return;
-                    LoadSaveFile(dlg.FileName);
-                }
+                // TOASB 为游戏备份存档（sub_36C4C0 使用 "TOASB%03d" 命名，格式与 TOA_*/TOASYS 相同，按大小识别）
+                // BISLPS-25586_TOA_* 为 PS2 虚拟记忆卡(VMCD)提取的主存档（文件夹内同名文件，49096B，按大小识别平台）
+                string opened = UiFileDialog.Open(this, _saveData != null ? _saveData.FilePath : null);
+                if (string.IsNullOrEmpty(opened)) return;
+                LoadSaveFile(opened);
             }
             catch (Exception ex)
             {
-                MessageBox.Show(string.Format(LangText("打开文件时出错：\n{0}", "ファイルを開く際にエラー：\n{0}"), ex.Message), LangText("错误", "エラー"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+                UiMessageBox.Show(this, string.Format(LangText("打开文件时出错：\n{0}", "ファイルを開く際にエラー：\n{0}"), ex.Message), LangText("错误", "エラー"), MessageBoxIcon.Error);
             }
+        }
+
+        /// <summary>保存成功弹窗：附带文件名、大小与平台，避免只有一句干巴巴的提示。</summary>
+        private void ShowSaveSuccess(string path)
+        {
+            string name = "", size = "", meta = "";
+            try
+            {
+                name = Path.GetFileName(path ?? "");
+                var fi = new FileInfo(path);
+                size = string.Format("{0:N0} bytes", fi.Length);
+                string plat = (_saveData != null && _saveData.Platform == Platform.Ps2) ? "PS2" : "3DS";
+                string type = _saveData != null && _saveData.Type == SaveType.Toasys
+                    ? LangText("系统存档", "システムセーブ") : LangText("主存档", "メインセーブ");
+                meta = plat + " · " + type;
+            }
+            catch { }
+            string detail = LangText("文件", "ファイル") + ": " + name + "\n"
+                          + LangText("大小", "サイズ") + ": " + size + (string.IsNullOrEmpty(meta) ? "" : "\n" + meta);
+            UiMessageBox.Show(this, LangText("保存成功！", "保存成功！"), LangText("提示", "情報"), detail, MessageBoxIcon.Information);
         }
 
         private void menuFileSave_Click(object sender, EventArgs e)
@@ -523,12 +886,12 @@ namespace TOAHEX
             {
                 if (_saveData == null) return;
                 _saveData.Save();
-                MessageBox.Show(LangText("保存成功！", "保存成功！"), LangText("提示", "情報"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+                ShowSaveSuccess(_saveData.FilePath);
                 UpdateStatusBar();
             }
             catch (Exception ex)
             {
-                MessageBox.Show(string.Format(LangText("保存文件时出错：\n{0}", "保存ファイル時エラー：\n{0}"), ex.Message), LangText("错误", "エラー"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+                UiMessageBox.Show(this, string.Format(LangText("保存文件时出错：\n{0}", "保存ファイル時エラー：\n{0}"), ex.Message), LangText("错误", "エラー"), MessageBoxIcon.Error);
             }
         }
 
@@ -537,20 +900,14 @@ namespace TOAHEX
             try
             {
                 if (_saveData == null) return;
-                using (var dlg = new SaveFileDialog())
-                {
-                    dlg.Filter = LangText("TOA存档文件|*", "TOAセーブファイル|*");
-                    dlg.Title = LangText("另存为", "名前を付けて保存");
-                    if (dlg.ShowDialog() == DialogResult.OK)
-                    {
-                        _saveData.Save(dlg.FileName);
-                        MessageBox.Show(LangText("保存成功！", "保存成功！"), LangText("提示", "情報"), MessageBoxButtons.OK, MessageBoxIcon.Information);
-                    }
-                }
+                string target = UiFileDialog.SaveAs(this, _saveData.FilePath);
+                if (string.IsNullOrEmpty(target)) return;
+                _saveData.Save(target);
+                ShowSaveSuccess(_saveData.FilePath);
             }
             catch (Exception ex)
             {
-                MessageBox.Show(string.Format(LangText("保存文件时出错：\n{0}", "保存ファイル時エラー：\n{0}"), ex.Message), LangText("错误", "エラー"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+                UiMessageBox.Show(this, string.Format(LangText("保存文件时出错：\n{0}", "保存ファイル時エラー：\n{0}"), ex.Message), LangText("错误", "エラー"), MessageBoxIcon.Error);
             }
         }
 
@@ -566,6 +923,42 @@ namespace TOAHEX
             statusLabel.Text = menuToolsBackupSave.Checked
                 ? LangText("已开启保存备份：首次覆盖前生成 .bak（之后不再更新）", "保存バックアップ有効：初回上書き前に .bak を作成")
                 : LangText("已关闭保存备份：保存将直接覆盖存档文件", "保存バックアップ無効：直接上書きします");
+        }
+
+        /// <summary>新建初始存档：把内嵌的「游戏开局」3DS 主存档（3ds_template.bin）写到用户指定路径并载入。</summary>
+        private void menuToolsNewInitial_Click(object sender, EventArgs e)
+        {
+            try
+            {
+                string dir = null;
+                if (_saveData != null && !string.IsNullOrEmpty(_saveData.FilePath))
+                {
+                    try { dir = Path.GetDirectoryName(Path.GetFullPath(_saveData.FilePath)); } catch { }
+                }
+                if (string.IsNullOrEmpty(dir) || !Directory.Exists(dir))
+                    dir = Environment.GetFolderPath(Environment.SpecialFolder.DesktopDirectory);
+                string suggested = Path.Combine(dir, "TOA_000");
+
+                // DEBUG 自检：指定目标路径时跳过另存为对话框，便于自动化验证写入
+                string target = Environment.GetEnvironmentVariable("TOAHEX_NEWINITIAL_TARGET");
+                if (string.IsNullOrEmpty(target)) target = UiFileDialog.SaveAs(this, suggested);
+                if (string.IsNullOrEmpty(target)) return;
+
+                byte[] bytes = Ps2To3dsConverter.LoadEmbeddedTemplate();
+                File.WriteAllBytes(target, bytes);
+
+                LoadSaveFile(target);
+                UiMessageBox.Show(this,
+                    string.Format(LangText("已新建初始存档：\n{0}\n（{1:N0} 字节）", "初期セーブを作成しました：\n{0}\n（{1:N0} バイト）"),
+                        target, bytes.Length),
+                    LangText("提示", "情報"), MessageBoxIcon.Information);
+            }
+            catch (Exception ex)
+            {
+                UiMessageBox.Show(this,
+                    string.Format(LangText("新建初始存档时出错：\n{0}", "初期セーブ作成時エラー：\n{0}"), ex.Message),
+                    LangText("错误", "エラー"), MessageBoxIcon.Error);
+            }
         }
 
         private void menuToolsConvertPs2_Click(object sender, EventArgs e)
@@ -588,58 +981,47 @@ namespace TOAHEX
                 return;
             }
 
-            // 动态构建改名对话框（避免新增窗体文件）
+            // 动态构建改名对话框（新 UI：圆角输入 + 下拉浮层 + 主题按钮）
             using (var dlg = new Form())
             {
                 dlg.Text = LangText("更改角色名", "キャラ名変更");
-                dlg.StartPosition = FormStartPosition.CenterParent;
-                dlg.FormBorderStyle = FormBorderStyle.FixedDialog;
-                dlg.MaximizeBox = false;
-                dlg.MinimizeBox = false;
-                dlg.ClientSize = new Size(380, 168);
+                UiDialogKit.PrepareForm(dlg, 430, 252);
                 try { dlg.Icon = this.Icon; } catch { }
 
-                var lblChar = new Label();
-                lblChar.Text = LangText("角色", "キャラ");
-                lblChar.Location = new Point(14, 16);
-                lblChar.AutoSize = true;
+                int pad = Ui.S(22), labW = Ui.S(78), rowH = Ui.S(34);
+                int fx = pad + labW, fw = Ui.S(430) - fx - pad;
+
+                var lblChar = new Label { Text = LangText("角色", "キャラ"), AutoSize = false, Font = Ui.Font(12f, true), ForeColor = Ui.Label, BackColor = Ui.Paper, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false };
+                lblChar.SetBounds(pad, Ui.S(22), labW, rowH);
                 dlg.Controls.Add(lblChar);
 
-                var cmbChar = new ComboBox();
-                cmbChar.DropDownStyle = ComboBoxStyle.DropDownList;
-                cmbChar.Location = new Point(100, 12);
-                cmbChar.Size = new Size(150, 21);
+                var cmbChar = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
                 for (int i = 1; i <= 7; i++)
                     cmbChar.Items.Add(Lang.T(CharNames[i]));
                 // 默认选中角色页当前选中的角色（若有）
                 int current = (cmbCharSelect != null && cmbCharSelect.SelectedIndex >= 0 && cmbCharSelect.SelectedIndex < 7)
                     ? cmbCharSelect.SelectedIndex : 0;
                 cmbChar.SelectedIndex = current;
+                cmbChar.Visible = false;
                 dlg.Controls.Add(cmbChar);
+                var selChar = new UiSelect { BackColor = Color.White, FontPx = 12.5f, BoldFont = true };
+                selChar.Bind(cmbChar);
+                selChar.SetBounds(fx, Ui.S(22), fw, rowH);
+                dlg.Controls.Add(selChar);
 
-                var lblCurrent = new Label();
-                lblCurrent.Text = LangText("当前名称", "現在の名前");
-                lblCurrent.Location = new Point(14, 51);
-                lblCurrent.AutoSize = true;
+                var lblCurrent = new Label { Text = LangText("当前名称", "現在の名前"), AutoSize = false, Font = Ui.Font(12f, true), ForeColor = Ui.Label, BackColor = Ui.Paper, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false };
+                lblCurrent.SetBounds(pad, Ui.S(76), labW, rowH);
                 dlg.Controls.Add(lblCurrent);
 
-                var txtCurrent = new TextBox();
-                txtCurrent.ReadOnly = true;
-                txtCurrent.Location = new Point(100, 47);
-                txtCurrent.Size = new Size(250, 21);
-                dlg.Controls.Add(txtCurrent);
+                var txtCurrent = new TextBox { ReadOnly = true };
+                UiDialogKit.AddTextField(dlg, txtCurrent, fx, Ui.S(76), fw, rowH);
 
-                var lblNew = new Label();
-                lblNew.Text = LangText("新名称", "新しい名前");
-                lblNew.Location = new Point(14, 86);
-                lblNew.AutoSize = true;
+                var lblNew = new Label { Text = LangText("新名称", "新しい名前"), AutoSize = false, Font = Ui.Font(12f, true), ForeColor = Ui.Label, BackColor = Ui.Paper, TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false };
+                lblNew.SetBounds(pad, Ui.S(130), labW, rowH);
                 dlg.Controls.Add(lblNew);
 
-                var txtNew = new TextBox();
-                txtNew.Location = new Point(100, 82);
-                txtNew.Size = new Size(250, 21);
-                txtNew.MaxLength = 15;
-                dlg.Controls.Add(txtNew);
+                var txtNew = new TextBox { MaxLength = 15 };
+                UiDialogKit.AddTextField(dlg, txtNew, fx, Ui.S(130), fw, rowH);
 
                 // 随下拉切换刷新当前名称显示
                 cmbChar.SelectedIndexChanged += (s2, e2) =>
@@ -649,18 +1031,13 @@ namespace TOAHEX
                 };
                 txtCurrent.Text = _saveData.ReadCharName(cmbChar.SelectedIndex + 1);
 
-                var btnOk = new Button();
-                btnOk.Text = LangText("确定", "OK");
-                btnOk.Location = new Point(180, 124);
-                btnOk.Size = new Size(85, 28);
+                var btnOk = new UiButton { Kind = UiButtonKind.Primary, Text = LangText("确定", "OK"), Font = Ui.Font(12.5f, true), BackColor = Ui.Paper };
+                btnOk.SetBounds(Ui.S(430) - pad - Ui.S(92) * 2 - Ui.S(8), Ui.S(198), Ui.S(92), Ui.S(34));
                 dlg.Controls.Add(btnOk);
                 dlg.AcceptButton = btnOk;
 
-                var btnCancel = new Button();
-                btnCancel.Text = LangText("取消", "キャンセル");
-                btnCancel.Location = new Point(272, 124);
-                btnCancel.Size = new Size(85, 28);
-                btnCancel.DialogResult = DialogResult.Cancel;
+                var btnCancel = new UiButton { Kind = UiButtonKind.Outline, Text = LangText("取消", "キャンセル"), Font = Ui.Font(12.5f, true), BackColor = Ui.Paper, DialogResult = DialogResult.Cancel };
+                btnCancel.SetBounds(Ui.S(430) - pad - Ui.S(92), Ui.S(198), Ui.S(92), Ui.S(34));
                 dlg.Controls.Add(btnCancel);
                 dlg.CancelButton = btnCancel;
 
@@ -684,16 +1061,59 @@ namespace TOAHEX
             }
         }
 
+        /// <summary>取拖入的第一个真实文件（文件夹/空数据返回 null）。</summary>
+        private string FirstDroppedFile(DragEventArgs e)
+        {
+            try
+            {
+                if (e.Data == null || !e.Data.GetDataPresent(DataFormats.FileDrop)) return null;
+                string[] files = e.Data.GetData(DataFormats.FileDrop) as string[];
+                if (files == null) return null;
+                foreach (string f in files)
+                {
+                    if (!string.IsNullOrEmpty(f) && File.Exists(f)) return f;
+                }
+            }
+            catch { }
+            return null;
+        }
+
         private void MainForm_DragEnter(object sender, DragEventArgs e)
         {
-            if (e.Data.GetDataPresent(DataFormats.FileDrop))
+            string file = FirstDroppedFile(e);
+            if (file != null)
+            {
                 e.Effect = DragDropEffects.Copy;
+                ShowDropOverlay(file);
+            }
             else
+            {
                 e.Effect = DragDropEffects.None;
+            }
+        }
+
+        private void MainForm_DragOver(object sender, DragEventArgs e)
+        {
+            string file = FirstDroppedFile(e);
+            if (file != null)
+            {
+                e.Effect = DragDropEffects.Copy;
+                if (_dropOverlay == null || !_dropOverlay.Visible) ShowDropOverlay(file);
+            }
+            else
+            {
+                e.Effect = DragDropEffects.None;
+            }
+        }
+
+        private void MainForm_DragLeave(object sender, EventArgs e)
+        {
+            HideDropOverlay();
         }
 
         private void MainForm_DragDrop(object sender, DragEventArgs e)
         {
+            HideDropOverlay();
             try
             {
                 string[] files = (string[])e.Data.GetData(DataFormats.FileDrop);
@@ -704,14 +1124,44 @@ namespace TOAHEX
             }
             catch (Exception ex)
             {
-                MessageBox.Show(string.Format(LangText("打开文件时出错：\n{0}", "ファイルを開く際にエラー：\n{0}"), ex.Message), LangText("错误", "エラー"), MessageBoxButtons.OK, MessageBoxIcon.Error);
+                UiMessageBox.Show(this, string.Format(LangText("打开文件时出错：\n{0}", "ファイルを開く際にエラー：\n{0}"), ex.Message), LangText("错误", "エラー"), MessageBoxIcon.Error);
             }
+        }
+
+        private void ShowDropOverlay(string filePath)
+        {
+            if (_dropOverlay == null) return;
+            string name = "";
+            try { name = Path.GetFileName(filePath ?? ""); } catch { }
+            // 抓取底层界面做高斯模糊背景前先确保遮罩本身不可见
+            if (_dropOverlay.Visible) _dropOverlay.Visible = false;
+            _dropOverlay.CaptureBackdrop(this);
+            _dropOverlay.SetTexts(
+                LangText("松开鼠标，载入存档", "ドロップしてセーブを開く"),
+                LangText("支持 3DS（TOA_XXX / TOASYS）与 PS2 存档", "3DS（TOA_XXX / TOASYS）と PS2 セーブに対応"),
+                name);
+            _dropOverlay.Bounds = ClientRectangle;
+            _dropOverlay.Visible = true;
+            _dropOverlay.BringToFront();
+            _dropOverlay.Refresh();
+        }
+
+        private void HideDropOverlay()
+        {
+            if (_dropOverlay != null && _dropOverlay.Visible) _dropOverlay.Visible = false;
         }
 
         private void SetControlsEnabled(bool enabled)
         {
             tabControl.Enabled = enabled;
             menuFileSave.Enabled = enabled;
+            if (_statusBar != null)
+            {
+                UpdateTopBarButtonsEnabled();
+                if (_navStrip != null) _navStrip.RefreshView();
+                if (_gBtnSave != null) { _gBtnSave.Enabled = enabled; _gBtnSave.Invalidate(); }
+                if (_cBtnSave != null) { _cBtnSave.Enabled = enabled; _cBtnSave.Invalidate(); }
+            }
         }
 
         private void SetNumericSafe(NumericUpDown num, uint value)
@@ -724,21 +1174,33 @@ namespace TOAHEX
 
         private void UpdateStatusBar()
         {
-            if (_saveData == null)
+            _updatingStatusText = true;
+            try
             {
-                statusLabel.Text = LangText("未加载存档", "セーブ未読み込み");
-                return;
+                if (_saveData == null)
+                {
+                    statusLabel.Text = LangText("未加载存档", "セーブ未読み込み");
+                }
+                else
+                {
+                    string type = _saveData.Type == SaveType.ToaXxx ? "TOA_XXX" : "TOASYS";
+                    string platform = _saveData.Platform == Platform.Ps2
+                        ? LangText("平台：PS2", "プラットフォーム：PS2")
+                        : LangText("平台：3DS", "プラットフォーム：3DS");
+                    int csState = ChecksumViewState();
+                    string csWord = csState == 2 ? LangText("待保存", "保存待ち")
+                        : (csState == 0 ? LangText("通过", "OK") : LangText("失败", "NG"));
+                    statusLabel.Text = $"{type} | {platform} | {_saveData.FilePath} | {LangText("校验和", "チェックサム")}: {csWord}";
+                    // 码表未加载时提示文本回退解码方式（已加载则保持克制不提示）
+                    if (!TblCodec.IsLoaded)
+                        statusLabel.Text += LangText("（码表未加载，文本按Shift-JIS解码）", "（コード表未読込、テキストはShift-JISでデコード）");
+                }
             }
-
-            string type = _saveData.Type == SaveType.ToaXxx ? "TOA_XXX" : "TOASYS";
-            string platform = _saveData.Platform == Platform.Ps2
-                ? LangText("平台：PS2", "プラットフォーム：PS2")
-                : LangText("平台：3DS", "プラットフォーム：3DS");
-            bool ok = _saveData.VerifyChecksum();
-            statusLabel.Text = $"{type} | {platform} | {_saveData.FilePath} | {LangText("校验和", "チェックサム")}: {(ok ? LangText("通过", "OK") : LangText("失败", "NG"))}";
-            // 码表未加载时提示文本回退解码方式（已加载则保持克制不提示）
-            if (!TblCodec.IsLoaded)
-                statusLabel.Text += LangText("（码表未加载，文本按Shift-JIS解码）", "（コード表未読込、テキストはShift-JISでデコード）");
+            finally
+            {
+                _updatingStatusText = false;
+            }
+            if (_statusBar != null) UpdateStatusBarRedesign();
         }
 
         #region 全局数据页
@@ -746,6 +1208,7 @@ namespace TOAHEX
         private void LoadGlobalData()
         {
             if (_saveData == null || _saveData.Type != SaveType.ToaXxx) return;
+            CancelGlobalNumberEdit();   // 重新载入时丢弃未提交的编辑状态
             _loading = true;
             try
             {
@@ -784,6 +1247,7 @@ namespace TOAHEX
                     // 功能解锁状态 = 全局 flag 位图教程完成 flag（2026-09-03 修正：旧 0x52C 是地图切换计数，写入无效）
                     chkCCore.Checked = _saveData.ReadGlobalFlag(SaveOffsets.GLOBAL_FLAG_C_CORE);
                     chkFSChamber.Checked = _saveData.ReadGlobalFlag(SaveOffsets.GLOBAL_FLAG_FS_CHAMBER);
+                    chkDropRate.Checked = _saveData.ReadGlobalFlag(SaveOffsets.GLOBAL_FLAG_DROP_RATE_100);
                 }
                 catch { }
 
@@ -835,6 +1299,8 @@ namespace TOAHEX
 
             // 刷新剧情跳跃标签页
             try { RefreshStoryJumpTab(); } catch { }
+            try { RefreshGlobalSummary(); } catch { }
+            try { UpdateStatusBar(); } catch { }
         }
 
         private void numGald_ValueChanged(object sender, EventArgs e)
@@ -899,6 +1365,44 @@ namespace TOAHEX
             if (_loading || _saveData == null) return;
             // FSチャンバー(音素质点嵌石)解锁 = 全局 flag 2009（"新手教程 FS嵌石"完成标志）
             _saveData.WriteGlobalFlag(SaveOffsets.GLOBAL_FLAG_FS_CHAMBER, chkFSChamber.Checked);
+        }
+
+        private void chkDropRate_CheckedChanged(object sender, EventArgs e)
+        {
+            if (_loading || _saveData == null) return;
+            // 道具掉落率 100%：flag 2014（按用户实测 置位=开 / 清零=关）
+            _saveData.WriteGlobalFlag(SaveOffsets.GLOBAL_FLAG_DROP_RATE_100, chkDropRate.Checked);
+        }
+
+        // ============ 卢克发型（长发/短发：flag 2005 + 头 0x8C + var152 三处同步）============
+
+        private bool IsLukeShortHair()
+        {
+            if (_saveData == null || _saveData.Type != SaveType.ToaXxx) return false;
+            return _saveData.ReadGlobalFlag(SaveOffsets.GLOBAL_FLAG_LUKE_SHORT_HAIR);
+        }
+
+        private void SetLukeShortHair(bool shortHair)
+        {
+            _saveData.WriteGlobalFlag(SaveOffsets.GLOBAL_FLAG_LUKE_SHORT_HAIR, shortHair);
+            _saveData.WriteU32(SaveOffsets.HEADER_LUKE_HAIR_FLAG, shortHair ? 1u : 0u);
+            _saveData.WriteU32(SaveOffsets.SCRIPT_VARS + SaveOffsets.SCRIPT_VAR_LUKE_HAIR * 8, shortHair ? 1u : 0u);
+            // 角色块 +0x15 才是模型本体（另三处只改存档槽预览/剧情 flag）
+            int base1 = _saveData.GetCharBaseOffset(1);
+            if (base1 != 0) _saveData.WriteU8(base1 + SaveOffsets.CHAR_HAIR_MODEL, (byte)(shortHair ? 0 : 1));
+        }
+
+        /// <summary>双击「卢克发型」标签：长发↔短发切换。</summary>
+        private void lblHair_DoubleClick(object sender, EventArgs e)
+        {
+            if (_saveData == null || _saveData.Type != SaveType.ToaXxx) return;
+            bool toShort = !IsLukeShortHair();
+            SetLukeShortHair(toShort);
+            _saveData.FixChecksum();
+            LoadCharPortraits();   // 卢克头像随发型的游戏素材（短/长两张）同步切换
+            RefreshAbilityStatus();
+            string st = toShort ? LangText("短发", "ショート") : LangText("长发", "ロング");
+            statusLabel.Text = string.Format(LangText("卢克发型：{0}", "ルークの髪型：{0}"), st);
         }
 
         // ============ Grade商店修改（效果位图 0xABA8，证据链见 Grade商店修改计划文档.md）============
@@ -1229,14 +1733,28 @@ namespace TOAHEX
                 switch (e.KeyCode)
                 {
                     case Keys.S:
-                        menuFileSave_Click(sender, e);
+                        if (e.Shift) menuFileSaveAs_Click(sender, e);
+                        else menuFileSave_Click(sender, e);
                         e.Handled = true;
+                        e.SuppressKeyPress = true;
                         break;
                     case Keys.O:
                         menuFileOpen_Click(sender, e);
                         e.Handled = true;
+                        e.SuppressKeyPress = true;
+                        break;
+                    case Keys.Q:
+                        menuFileExit_Click(sender, e);
+                        e.Handled = true;
+                        e.SuppressKeyPress = true;
                         break;
                 }
+            }
+            else if (e.KeyCode == Keys.F1)
+            {
+                menuHelpAbout_Click(sender, e);
+                e.Handled = true;
+                e.SuppressKeyPress = true;
             }
         }
 
@@ -1406,6 +1924,9 @@ namespace TOAHEX
                 cmbCharSelect.Items.Add(Lang.T(CharNames[i]));
             cmbCharSelect.SelectedIndex = Math.Min(sel, cmbCharSelect.Items.Count - 1);
             RefreshCharFields();
+            // 构造函数里 LoadCharPortraits 在存档加载前跑，卢克头像会停在默认（长发）版；
+            // 载入存档/切语言时按当前发型重选游戏原生立绘。
+            try { LoadCharPortraits(); } catch { }
         }
 
         private void cmbCharSelect_SelectedIndexChanged(object sender, EventArgs e)
@@ -1476,21 +1997,7 @@ namespace TOAHEX
                     }
                 }
 
-                if (clbADSkills != null && clbADSkills.Items.Count > 0)
-                {
-                    byte[] adBytes = _saveData.ReadBytes(baseOff + SaveOffsets.CHAR_AD_SKILL, SaveOffsets.CHAR_AD_SKILL_SIZE);
-                    for (int i = 0; i < clbADSkills.Items.Count && i < 88; i++)
-                    {
-                        try
-                        {
-                            int byteIdx = i / 8;
-                            int bitMask = 1 << (i % 8);
-                            bool learned = (adBytes[byteIdx] & bitMask) != 0;
-                            clbADSkills.SetItemChecked(i, learned);
-                        }
-                        catch { clbADSkills.SetItemChecked(i, false); }
-                    }
-                }
+                ApplyADSkillChecksFromSave();
 
                 try { SetNumericSafe(numCCorePATK, _saveData.ReadU32(baseOff + SaveOffsets.CHAR_CCORE_PATK)); } catch { numCCorePATK.Value = numCCorePATK.Minimum; }
                 try { SetNumericSafe(numCCorePDEF, _saveData.ReadU32(baseOff + SaveOffsets.CHAR_CCORE_PDEF)); } catch { numCCorePDEF.Value = numCCorePDEF.Minimum; }
@@ -1538,11 +2045,14 @@ namespace TOAHEX
                         clbTitles.Items.Add(string.Format("{0}: {1}{2}", i + 1, name, status), obtained);
                     }
                 }
+
+                try { SyncCharStatusU8(); } catch { }
             }
             finally
             {
                 _loading = false;
             }
+            try { RefreshCharacterSummary(); } catch { }
         }
 
         // 装备页五行显示：槽位 0-3=装备（角色块 0x88 起 4×u16），4=响律符（0x94）
@@ -1769,10 +2279,12 @@ namespace TOAHEX
                 byte[] adBytes = new byte[SaveOffsets.CHAR_AD_SKILL_SIZE];
                 for (int b = 0; b < SaveOffsets.CHAR_AD_SKILL_SIZE; b++)
                     adBytes[b] = _saveData.ReadU8(baseOff + SaveOffsets.CHAR_AD_SKILL + b);
-                for (int i = 0; i < 88 && i < clbADSkills.Items.Count; i++)
+                for (int i = 0; i < clbADSkills.Items.Count; i++)
                 {
-                    int byteIdx = i / 8;
-                    int bitMask = 1 << (i % 8);
+                    int sid = (_adSkillIds != null && i < _adSkillIds.Length) ? _adSkillIds[i] : i;
+                    if (sid < 0 || sid >= 88) continue;
+                    int byteIdx = sid / 8;
+                    int bitMask = 1 << (sid % 8);
                     if (clbADSkills.GetItemChecked(i))
                         adBytes[byteIdx] |= (byte)bitMask;
                     else
@@ -2135,6 +2647,17 @@ namespace TOAHEX
             cmbItemCategory.SelectedIndex = (idx >= 0 && idx < cmbItemCategory.Items.Count) ? idx : 0;
         }
 
+        /// <summary>切语言后重建支线任务「第 N 页」下拉（构建期文本未被 ApplyCombo 翻到）。</summary>
+        private void RefreshSidePageCombo()
+        {
+            if (cmbSidePage == null) return;
+            int idx = cmbSidePage.SelectedIndex;
+            cmbSidePage.Items.Clear();
+            foreach (int pg in SideQuestJumpDatabase.GetPages())
+                cmbSidePage.Items.Add(string.Format(Lang.T("第 {0} 页", "第{0}ページ"), pg));
+            cmbSidePage.SelectedIndex = (idx >= 0 && idx < cmbSidePage.Items.Count) ? idx : 0;
+        }
+
         private string SelectedCategoryKey()
         {
             int i = cmbItemCategory.SelectedIndex;
@@ -2334,13 +2857,53 @@ namespace TOAHEX
                 col.Items.Add(Lang.T(k));
         }
 
-        /// <summary>按当前语言/当前 DAT 重建 AD 技能列表（勾选状态由 RefreshCharFields 重新套用）。</summary>
+        /// <summary>按当前语言/搜索词重建 AD 技能列表（列表只显示命中项，勾选状态始终按真实技能 ID 从存档套用）。</summary>
         private void RebuildADSkillList()
         {
             if (clbADSkills == null) return;
-            clbADSkills.Items.Clear();
+            string kw = (_adSkillFilter ?? "").Trim();
+            var ids = new List<int>();
+            var texts = new List<string>();
             for (int i = 0; i < 88; i++)
-                clbADSkills.Items.Add(string.Format("{0:D2}: {1}", i, ADSkillDatabase.GetName(i)));
+            {
+                string label = string.Format("{0:D2}: {1}", i, ADSkillDatabase.GetName(i));
+                if (kw.Length > 0 && label.IndexOf(kw, StringComparison.OrdinalIgnoreCase) < 0) continue;
+                ids.Add(i);
+                texts.Add(label);
+            }
+            bool prevLoading = _loading;
+            _loading = true;   // 重建期间屏蔽 ItemCheck 写档
+            try
+            {
+                _adSkillIds = ids.ToArray();
+                clbADSkills.Items.Clear();
+                for (int k = 0; k < texts.Count; k++)
+                    clbADSkills.Items.Add(texts[k], false);
+                ApplyADSkillChecksFromSave();
+            }
+            finally { _loading = prevLoading; }
+        }
+
+        /// <summary>按 _adSkillIds 映射把存档里各技能的掌握位套到当前显示行。</summary>
+        private void ApplyADSkillChecksFromSave()
+        {
+            if (clbADSkills == null || _saveData == null || _saveData.Type != SaveType.ToaXxx) return;
+            if (cmbCharSelect == null) return;
+            int idx = cmbCharSelect.SelectedIndex + 1;
+            if (idx < 1 || idx > 7) return;
+            int baseOff = _saveData.GetCharBaseOffset(idx);
+            byte[] adBytes = _saveData.ReadBytes(baseOff + SaveOffsets.CHAR_AD_SKILL, SaveOffsets.CHAR_AD_SKILL_SIZE);
+            for (int i = 0; i < clbADSkills.Items.Count; i++)
+            {
+                int sid = (_adSkillIds != null && i < _adSkillIds.Length) ? _adSkillIds[i] : i;
+                if (sid < 0 || sid >= 88) continue;
+                try
+                {
+                    bool learned = (adBytes[sid / 8] & (1 << (sid % 8))) != 0;
+                    clbADSkills.SetItemChecked(i, learned);
+                }
+                catch { try { clbADSkills.SetItemChecked(i, false); } catch { } }
+            }
         }
 
         /// <summary>按当前语言重建章节下拉（构建期生成的中文串无法被整树翻译覆盖）。</summary>
@@ -2364,6 +2927,7 @@ namespace TOAHEX
         {
             if (clbCooking == null) return;
             int sel = clbCooking.SelectedIndex;
+            clbCooking.ItemIcons = EnsureCookIcons();
             clbCooking.Items.Clear();
             foreach (var item in CookingDatabase.GetAll())
                 clbCooking.Items.Add(string.Format("{0:D2}: {1}", item.id, CookingDatabase.GetName(item.id)));
@@ -2472,7 +3036,8 @@ namespace TOAHEX
             if (lblCookingMasteryStar == null || lblCookingMasteryStar.Length <= index) return;
             if (numCookingMastery == null || numCookingMastery.Length <= index) return;
             int star = _saveData.GetCookingMasteryStar((byte)numCookingMastery[index].Value);
-            lblCookingMasteryStar[index].Text = new string('⭐', star);
+            if (_ckStars[index] != null) _ckStars[index].Count = star;
+            else lblCookingMasteryStar[index].Text = new string('⭐', star); // 兜底：改造前的旧路径
         }
 
         private void cmbCookingChar_SelectedIndexChanged(object sender, EventArgs e)
@@ -2746,6 +3311,16 @@ namespace TOAHEX
                     st = LangText(ok ? "已习得" : "未习得", ok ? "習得済" : "未習得");
                 }
                 lblAbilityItems[i].Text = Lang.TFormat("{0}：{1}", AbilityName(i), st);
+            }
+
+            // 卢克发型（长发/短发，双击切换）
+            if (_stHairItem != null)
+            {
+                string hs;
+                if (!hasSave) hs = LangText("未加载", "未読込");
+                else hs = IsLukeShortHair() ? LangText("短发", "ショート") : LangText("长发", "ロング");
+                _stHairItem.Text = Lang.TFormat("{0}：{1}", LangText("卢克发型", "ルークの髪型"), hs);
+                _stHairItem.Invalidate();
             }
         }
 

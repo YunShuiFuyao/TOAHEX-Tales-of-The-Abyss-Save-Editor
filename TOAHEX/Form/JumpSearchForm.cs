@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
@@ -17,8 +17,8 @@ namespace TOAHEX
         private readonly SearchMode _mode;
         private TextBox txtSearch;
         private DataGridView dgvList;
-        private Button btnOK;
-        private Button btnCancel;
+        private UiButton btnOK;
+        private UiButton btnCancel;
         private Label lblCount;
 
         // 行数据: [0]=id(uint) [1]=名称 [2]=来源
@@ -35,22 +35,12 @@ namespace TOAHEX
             Text = mode == SearchMode.Map
                 ? LangText("搜索地图（双击条目填入）", "マップ検索（ダブルクリックで反映）")
                 : LangText("搜索事件（双击条目填入）", "イベント検索（ダブルクリックで反映）");
-            Size = new Size(520, 460);
-            StartPosition = FormStartPosition.CenterParent;
-            MinimizeBox = false;
-            MaximizeBox = false;
-            FormBorderStyle = FormBorderStyle.FixedDialog;
-            try { Icon = MainForm.GetAppIcon(); } catch { }
+            UiDialogKit.PrepareForm(this, 580, 560);
 
             txtSearch = new TextBox();
-            txtSearch.Location = new Point(12, 12);
-            txtSearch.Size = new Size(480, 22);
             txtSearch.TextChanged += (s, e) => RebuildList();
-            Controls.Add(txtSearch);
 
             dgvList = new DataGridView();
-            dgvList.Location = new Point(12, 44);
-            dgvList.Size = new Size(480, 330);
             dgvList.AllowUserToAddRows = false;
             dgvList.AllowUserToDeleteRows = false;
             dgvList.AllowUserToResizeRows = false;
@@ -60,27 +50,17 @@ namespace TOAHEX
             dgvList.MultiSelect = false;
             dgvList.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
             dgvList.CellDoubleClick += DgvList_CellDoubleClick;
-            Controls.Add(dgvList);
 
             lblCount = new Label();
-            lblCount.Location = new Point(12, 382);
-            lblCount.Size = new Size(300, 18);
-            lblCount.ForeColor = Color.DimGray;
-            Controls.Add(lblCount);
 
-            btnOK = new Button();
-            btnOK.Text = LangText("填入所选", "反映");
-            btnOK.Location = new Point(312, 378);
-            btnOK.Size = new Size(88, 28);
+            btnOK = new UiButton { Text = LangText("填入所选", "反映") };
             btnOK.Click += (s, e) => PickSelected();
-            Controls.Add(btnOK);
-
-            btnCancel = new Button();
-            btnCancel.Text = LangText("取消", "キャンセル");
-            btnCancel.Location = new Point(408, 378);
-            btnCancel.Size = new Size(84, 28);
+            btnCancel = new UiButton { Text = LangText("取消", "キャンセル") };
             btnCancel.Click += (s, e) => { DialogResult = DialogResult.Cancel; Close(); };
-            Controls.Add(btnCancel);
+
+            UiDialogKit.LayoutPicker(this, txtSearch, dgvList, lblCount, btnOK, btnCancel);
+            AcceptButton = btnOK;
+            CancelButton = btnCancel;
 
             BuildRows();
             RebuildList();

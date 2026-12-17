@@ -412,6 +412,9 @@ namespace TOAHEX
             _saveType = SaveType.Unknown;
         }
 
+        /// <summary>载入后是否有未保存的编辑（写入方法置位；Load/Save 后清零）。</summary>
+        public bool Dirty { get; private set; }
+
         public bool Load(string filePath)
         {
             byte[] fileData = File.ReadAllBytes(filePath);
@@ -444,6 +447,7 @@ namespace TOAHEX
 
             _buffer = fileData;
             _filePath = filePath;
+            Dirty = false;
             return true;
         }
 
@@ -497,6 +501,7 @@ namespace TOAHEX
 
             File.WriteAllBytes(target, _buffer);
             _filePath = target;
+            Dirty = false;
         }
 
         public bool VerifyChecksum()
@@ -572,6 +577,7 @@ namespace TOAHEX
             int off = MapOffset(offset);
             byte[] bytes = BitConverter.GetBytes(value);
             System.Buffer.BlockCopy(bytes, 0, _buffer, off, 4);
+            Dirty = true;
         }
 
         public ushort ReadU16(int offset)
@@ -585,6 +591,7 @@ namespace TOAHEX
             int off = MapOffset(offset);
             byte[] bytes = BitConverter.GetBytes(value);
             System.Buffer.BlockCopy(bytes, 0, _buffer, off, 2);
+            Dirty = true;
         }
 
         public byte ReadU8(int offset)
@@ -597,9 +604,10 @@ namespace TOAHEX
         {
             int off = MapOffset(offset);
             _buffer[off] = value;
+            Dirty = true;
         }
 
-        public void WriteByte(int offset, byte value) { int off = MapOffset(offset); _buffer[off] = value; }
+        public void WriteByte(int offset, byte value) { int off = MapOffset(offset); _buffer[off] = value; Dirty = true; }
 
         public float ReadFloat(int offset)
         {
@@ -612,6 +620,7 @@ namespace TOAHEX
             int off = MapOffset(offset);
             byte[] bytes = BitConverter.GetBytes(value);
             System.Buffer.BlockCopy(bytes, 0, _buffer, off, 4);
+            Dirty = true;
         }
 
         public byte[] ReadBytes(int offset, int count)
@@ -626,6 +635,7 @@ namespace TOAHEX
         {
             int off = MapOffset(offset);
             System.Buffer.BlockCopy(data, 0, _buffer, off, data.Length);
+            Dirty = true;
         }
 
         public string ReadShiftJisString(int offset, int maxLength)

@@ -67,6 +67,21 @@
     <!-- 界面层：Form/（MainForm.cs 与 MainForm.Designer.cs 必须同名成对，勿单独改名） -->
     <Compile Include="Form\MainForm.cs" />
     <Compile Include="Form\MainForm.Designer.cs" />
+    <Compile Include="Form\MainForm.Redesign.cs" />
+    <Compile Include="Form\MainForm.RedesignChar.cs" />
+    <Compile Include="Form\MainForm.RedesignLegacy.cs" />
+    <!-- 主题库（redesign-v4）：令牌/绘制助手/自绘控件 -->
+    <Compile Include="Form\Theme\Ui.cs" />
+    <Compile Include="Form\Theme\UiControls.cs" />
+    <Compile Include="Form\Theme\UiSelect.cs" />
+    <Compile Include="Form\Theme\UiLists.cs" />
+    <Compile Include="Form\Theme\UiChrome.cs" />
+    <Compile Include="Form\Theme\UiWidgets.cs" />
+    <Compile Include="Form\Theme\UiAnim.cs" />
+    <Compile Include="Form\Theme\UiMenuPopup.cs" />
+    <Compile Include="Form\Theme\UiDialogKit.cs" />
+    <Compile Include="Form\Theme\UiMessageBox.cs" />
+    <Compile Include="Form\Theme\UiFileDialog.cs" />
     <Compile Include="Form\JumpSearchForm.cs" />
     <Compile Include="Form\ArteSelectForm.cs" />
     <Compile Include="Form\EquipSelectForm.cs" />
@@ -76,6 +91,7 @@
   </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Icon\luke.png" />
+    <EmbeddedResource Include="Icon\luke_long.png" />
     <EmbeddedResource Include="Icon\tear.png" />
     <EmbeddedResource Include="Icon\jade.png" />
     <EmbeddedResource Include="Icon\anise.png" />
@@ -83,6 +99,8 @@
     <EmbeddedResource Include="Icon\natalia.png" />
     <EmbeddedResource Include="Icon\asch.png" />
     <EmbeddedResource Include="Icon\pen.png" />
+    <EmbeddedResource Include="Icon\brand_logo.png" />
+    <EmbeddedResource Include="Icon\cook_icons.png" />
     <EmbeddedResource Include="Icon\File.ico" />
   </ItemGroup>
   <ItemGroup>

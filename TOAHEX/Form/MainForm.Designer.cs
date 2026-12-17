@@ -38,6 +38,7 @@ namespace TOAHEX
             this.menuTools = new ToolStripMenuItem();
             this.menuToolsCharName = new ToolStripMenuItem();
             this.menuToolsConvertPs2 = new ToolStripMenuItem();
+            this.menuToolsNewInitial = new ToolStripMenuItem();
             this.menuToolsBackupSave = new ToolStripMenuItem();
             this.statusStrip = new StatusStrip();
             this.statusLabel = new ToolStripStatusLabel();
@@ -140,6 +141,11 @@ namespace TOAHEX
             this.menuToolsConvertPs2.Text = LangText("PS2 → 3DS 存档转换…", "PS2 → 3DS セーブ変換…");
             this.menuToolsConvertPs2.Click += new System.EventHandler(this.menuToolsConvertPs2_Click);
 
+            this.menuToolsNewInitial.Name = "menuToolsNewInitial";
+            this.menuToolsNewInitial.Size = new Size(220, 22);
+            this.menuToolsNewInitial.Text = LangText("新建初始存档…", "初期セーブを新規作成…");
+            this.menuToolsNewInitial.Click += new System.EventHandler(this.menuToolsNewInitial_Click);
+
             this.menuToolsBackupSave.Name = "menuToolsBackupSave";
             this.menuToolsBackupSave.Size = new Size(220, 22);
             this.menuToolsBackupSave.CheckOnClick = true;
@@ -147,7 +153,7 @@ namespace TOAHEX
             this.menuToolsBackupSave.Text = LangText("保存时备份存档（生成 .bak）", "保存時にバックアップ作成（.bak）");
             this.menuToolsBackupSave.Click += new System.EventHandler(this.menuToolsBackupSave_Click);
 
-            this.menuTools.DropDownItems.AddRange(new ToolStripItem[] { this.menuToolsCharName, this.menuToolsConvertPs2, this.menuToolsBackupSave });
+            this.menuTools.DropDownItems.AddRange(new ToolStripItem[] { this.menuToolsCharName, this.menuToolsConvertPs2, this.menuToolsNewInitial, this.menuToolsBackupSave });
 
             this.statusStrip.Items.AddRange(new ToolStripItem[] { this.statusLabel });
             this.statusStrip.Location = new Point(0, 545);
@@ -195,13 +201,14 @@ namespace TOAHEX
             this.MainMenuStrip = this.menuStrip;
             this.MaximizeBox = false;
             this.Name = "MainForm";
-            this.Text = LangText("TOAHEX v1.1.5 - Tales of the Abyss Save Editor", "TOAHEX v1.1.5 - Tales of the Abyss Save Editor");
+            this.Text = LangText("TOAHEX v1.2.0 - Tales of the Abyss Save Editor", "TOAHEX v1.2.0 - Tales of the Abyss Save Editor");
             this.Icon = LoadAppIcon();
             this.AllowDrop = true;
             this.KeyPreview = true;
             this.KeyDown += new KeyEventHandler(this.MainForm_KeyDown);
             this.DragEnter += new DragEventHandler(this.MainForm_DragEnter);
             this.DragDrop += new DragEventHandler(this.MainForm_DragDrop);
+            InitRedesign();
             this.ResumeLayout(false);
             this.PerformLayout();
         }
@@ -271,7 +278,7 @@ namespace TOAHEX
             lblGald.Size = new Size(80, 18);
             grpEdit.Controls.Add(lblGald);
 
-            this.numGald = new NumericUpDown();
+            this.numGald = new UiNumberBox();
             this.numGald.Location = new Point(95, ey);
             this.numGald.Size = new Size(200, 20);
             this.numGald.Maximum = 999999999;
@@ -286,7 +293,7 @@ namespace TOAHEX
             lblPlayTime.Size = new Size(80, 18);
             grpEdit.Controls.Add(lblPlayTime);
 
-            this.numPlayTime = new NumericUpDown();
+            this.numPlayTime = new UiNumberBox();
             this.numPlayTime.Location = new Point(95, ey);
             this.numPlayTime.Size = new Size(200, 20);
             this.numPlayTime.Maximum = 4294967295;
@@ -301,7 +308,7 @@ namespace TOAHEX
             lblEncount.Size = new Size(80, 18);
             grpEdit.Controls.Add(lblEncount);
 
-            this.numEncount = new NumericUpDown();
+            this.numEncount = new UiNumberBox();
             this.numEncount.Location = new Point(95, ey);
             this.numEncount.Size = new Size(200, 20);
             this.numEncount.Maximum = 999999;
@@ -316,7 +323,7 @@ namespace TOAHEX
             lblHit.Size = new Size(80, 18);
             grpEdit.Controls.Add(lblHit);
 
-            this.numHit = new NumericUpDown();
+            this.numHit = new UiNumberBox();
             this.numHit.Location = new Point(95, ey);
             this.numHit.Size = new Size(200, 20);
             this.numHit.Maximum = 999999;
@@ -331,7 +338,7 @@ namespace TOAHEX
             lblGrade.Size = new Size(80, 18);
             grpEdit.Controls.Add(lblGrade);
 
-            this.numGrade = new NumericUpDown();
+            this.numGrade = new UiNumberBox();
             this.numGrade.Location = new Point(95, ey);
             this.numGrade.Size = new Size(200, 20);
             this.numGrade.Minimum = 0;
@@ -348,7 +355,7 @@ namespace TOAHEX
             lblCasinoChips.Size = new Size(84, 18);
             grpEdit.Controls.Add(lblCasinoChips);
 
-            this.numCasinoChips = new NumericUpDown();
+            this.numCasinoChips = new UiNumberBox();
             this.numCasinoChips.Location = new Point(95, ey);
             this.numCasinoChips.Size = new Size(200, 20);
             this.numCasinoChips.Minimum = 0;
@@ -384,7 +391,7 @@ namespace TOAHEX
             lblClearCountEdit.Size = new Size(80, 18);
             grpEdit.Controls.Add(lblClearCountEdit);
 
-            this.numClearCount = new NumericUpDown();
+            this.numClearCount = new UiNumberBox();
             this.numClearCount.Location = new Point(95, ey);
             this.numClearCount.Size = new Size(200, 20);
             this.numClearCount.Minimum = 0;
@@ -499,19 +506,27 @@ namespace TOAHEX
             grpFeatureFlags.Size = new Size(380, 50);
             grpFeatureFlags.Anchor = AnchorStyles.Top | AnchorStyles.Left;
 
-            this.chkCCore = new CheckBox();
-            this.chkCCore.Text = LangText("C·コア(响律符)", "C·コア");
+            this.chkCCore = new UiSwitch();
+            // 只显示中文名「响律符」，不再夹带日文 C·コア（译名走词典：EN=Capacity Core / JP=響律符）
+            this.chkCCore.Text = LangText("响律符", "響律符");
             this.chkCCore.Location = new Point(12, 20);
             this.chkCCore.Size = new Size(150, 20);
             this.chkCCore.CheckedChanged += new System.EventHandler(this.chkCCore_CheckedChanged);
             grpFeatureFlags.Controls.Add(this.chkCCore);
 
-            this.chkFSChamber = new CheckBox();
+            this.chkFSChamber = new UiSwitch();
             this.chkFSChamber.Text = LangText("音素质点嵌石", "FSチャンバー");
             this.chkFSChamber.Location = new Point(170, 20);
             this.chkFSChamber.Size = new Size(180, 20);
             this.chkFSChamber.CheckedChanged += new System.EventHandler(this.chkFSChamber_CheckedChanged);
             grpFeatureFlags.Controls.Add(this.chkFSChamber);
+
+            this.chkDropRate = new UiSwitch();
+            this.chkDropRate.Text = LangText("道具掉落率 100%", "アイテムドロップ率 100%");
+            this.chkDropRate.Location = new Point(12, 46);
+            this.chkDropRate.Size = new Size(220, 20);
+            this.chkDropRate.CheckedChanged += new System.EventHandler(this.chkDropRate_CheckedChanged);
+            grpFeatureFlags.Controls.Add(this.chkDropRate);
 
             this.tabGlobal.Controls.Add(grpFeatureFlags);
 
@@ -521,56 +536,56 @@ namespace TOAHEX
             grpTools.Size = new Size(380, 162);
             grpTools.Anchor = AnchorStyles.Top | AnchorStyles.Left;
 
-            this.btnJournalAll = new Button();
+            this.btnJournalAll = new UiButton();
             this.btnJournalAll.Text = LangText("日志全开", "Journal全開放");
             this.btnJournalAll.Location = new Point(12, 20);
             this.btnJournalAll.Size = new Size(170, 24);
             this.btnJournalAll.Click += new System.EventHandler(this.btnJournalAll_Click);
             grpTools.Controls.Add(this.btnJournalAll);
 
-            this.btnItemBookAll = new Button();
+            this.btnItemBookAll = new UiButton();
             this.btnItemBookAll.Text = LangText("道具图鉴全开", "アイテム図鑑全開");
             this.btnItemBookAll.Location = new Point(192, 20);
             this.btnItemBookAll.Size = new Size(170, 24);
             this.btnItemBookAll.Click += new System.EventHandler(this.btnItemBookAll_Click);
             grpTools.Controls.Add(this.btnItemBookAll);
 
-            this.btnMaxAllLevel = new Button();
+            this.btnMaxAllLevel = new UiButton();
             this.btnMaxAllLevel.Text = LangText("全角色满级", "全キャラLvMAX");
             this.btnMaxAllLevel.Location = new Point(12, 50);
             this.btnMaxAllLevel.Size = new Size(110, 24);
             this.btnMaxAllLevel.Click += new EventHandler(this.btnMaxAllLevel_Click);
             grpTools.Controls.Add(this.btnMaxAllLevel);
 
-            this.btnAllTitles = new Button();
+            this.btnAllTitles = new UiButton();
             this.btnAllTitles.Text = LangText("全称号", "全称号");
             this.btnAllTitles.Location = new Point(130, 50);
             this.btnAllTitles.Size = new Size(110, 24);
             this.btnAllTitles.Click += new EventHandler(this.btnAllTitles_Click);
             grpTools.Controls.Add(this.btnAllTitles);
 
-            this.btnAllADSkills = new Button();
+            this.btnAllADSkills = new UiButton();
             this.btnAllADSkills.Text = LangText("全附加技能", "全追加スキル");
             this.btnAllADSkills.Location = new Point(248, 50);
             this.btnAllADSkills.Size = new Size(110, 24);
             this.btnAllADSkills.Click += new EventHandler(this.btnAllADSkills_Click);
             grpTools.Controls.Add(this.btnAllADSkills);
 
-            this.btnAllFSMax = new Button();
+            this.btnAllFSMax = new UiButton();
             this.btnAllFSMax.Text = LangText("全谱石满级", "全FSチャンバーMAX");
             this.btnAllFSMax.Location = new Point(12, 80);
             this.btnAllFSMax.Size = new Size(170, 24);
             this.btnAllFSMax.Click += new EventHandler(this.btnAllFSMax_Click);
             grpTools.Controls.Add(this.btnAllFSMax);
 
-            this.btnAllCookingMax = new Button();
+            this.btnAllCookingMax = new UiButton();
             this.btnAllCookingMax.Text = LangText("全料理满级", "全料理マスター");
             this.btnAllCookingMax.Location = new Point(192, 80);
             this.btnAllCookingMax.Size = new Size(170, 24);
             this.btnAllCookingMax.Click += new EventHandler(this.btnAllCookingMax_Click);
             grpTools.Controls.Add(this.btnAllCookingMax);
 
-            this.btnAllItemsMax = new Button();
+            this.btnAllItemsMax = new UiButton();
             this.btnAllItemsMax.Text = LangText("所有道具全满", "全アイテム最大");
             this.btnAllItemsMax.Location = new Point(12, 110);
             this.btnAllItemsMax.Size = new Size(170, 24);
@@ -578,7 +593,7 @@ namespace TOAHEX
             grpTools.Controls.Add(this.btnAllItemsMax);
 
             // "更改角色名"已移至顶部「工具」菜单（menuToolsCharName）
-            this.btnMapAll = new Button();
+            this.btnMapAll = new UiButton();
             this.btnMapAll.Text = LangText("地图全开", "マップ全開放");
             this.btnMapAll.Location = new Point(192, 110);
             this.btnMapAll.Size = new Size(170, 24);
@@ -659,7 +674,7 @@ namespace TOAHEX
             pnlStatCombat.Visible = false;
             grpBasic.Controls.Add(pnlStatCombat);
 
-            this.btnStatToggle = new Button();
+            this.btnStatToggle = new UiButton();
             btnStatToggle.Text = LangText("显示战斗属性 ▸", "戦闘ステータスへ ▸");
             btnStatToggle.AutoSize = true;
             btnStatToggle.AutoSizeMode = AutoSizeMode.GrowAndShrink;
@@ -697,7 +712,7 @@ namespace TOAHEX
             this.lblTitle.Size = new Size(140, 20);
             pnlStatBasic.Controls.Add(this.lblTitle);
 
-            this.btnTitleChange = new Button();
+            this.btnTitleChange = new UiButton();
             this.btnTitleChange.Text = LangText("更改", "変更");
             this.btnTitleChange.Location = new Point(244, y);
             this.btnTitleChange.Size = new Size(60, 24);
@@ -754,7 +769,7 @@ namespace TOAHEX
             grpGrowth.Size = new Size(148, 404);
             this.subTabStats.Controls.Add(grpGrowth);
 
-            this.chkLevelGrowth = new CheckBox();
+            this.chkLevelGrowth = new UiSwitch();
             this.chkLevelGrowth.Text = LangText("启用(每级增量)", "有効(毎レベル)");
             this.chkLevelGrowth.Location = new Point(10, 20);
             this.chkLevelGrowth.Size = new Size(130, 20);
@@ -784,7 +799,7 @@ namespace TOAHEX
         private void InitSubTabEquip()
         {
             // 装备全开按钮（右上）
-            this.btnGetAllEquip = new Button();
+            this.btnGetAllEquip = new UiButton();
             this.btnGetAllEquip.Text = LangText("装备全开", "全装備獲得");
             this.btnGetAllEquip.Location = new Point(640, 10);
             this.btnGetAllEquip.Size = new Size(110, 24);
@@ -794,7 +809,7 @@ namespace TOAHEX
             // 术技页同款紧凑布局：5 行"槽位: 当前装备名" + 更改按钮（行距 32）；
             // 五行从 y=46 开始，顶部整行留给"装备全开"按钮（避免与首行"更改"重叠）
             this.lblEquip = new Label[5];
-            this.btnEquipChange = new Button[5];
+            this.btnEquipChange = new UiButton[5];
             string[] slotNames =
             {
                 LangText("武器", "武器"),
@@ -813,7 +828,7 @@ namespace TOAHEX
                 this.lblEquip[i].Size = new Size(580, 20);
                 this.subTabEquip.Controls.Add(this.lblEquip[i]);
 
-                this.btnEquipChange[i] = new Button();
+                this.btnEquipChange[i] = new UiButton();
                 this.btnEquipChange[i].Text = LangText("更改", "変更");
                 this.btnEquipChange[i].Location = new Point(620, y);
                 this.btnEquipChange[i].Size = new Size(60, 22);
@@ -826,7 +841,7 @@ namespace TOAHEX
         private void InitSubTabArtes()
         {
             this.lblArte = new Label[4];
-            this.btnArteChange = new Button[4];
+            this.btnArteChange = new UiButton[4];
 
             for (int i = 0; i < 4; i++)
             {
@@ -839,7 +854,7 @@ namespace TOAHEX
                 this.lblArte[i].Size = new Size(280, 18);
                 this.subTabArtes.Controls.Add(this.lblArte[i]);
 
-                this.btnArteChange[i] = new Button();
+                this.btnArteChange[i] = new UiButton();
                 this.btnArteChange[i].Text = LangText("更改", "変更");
                 this.btnArteChange[i].Location = new Point(x + 290, ay);
                 this.btnArteChange[i].Size = new Size(50, 20);
@@ -854,20 +869,20 @@ namespace TOAHEX
             lblArteLearned.Size = new Size(80, 18);
             this.subTabArtes.Controls.Add(lblArteLearned);
 
-            this.clbArteLearned = new CheckedListBox();
+            this.clbArteLearned = new UiCheckList();
             this.clbArteLearned.Location = new Point(6, 130);
             this.clbArteLearned.Size = new Size(340, 180);
             this.clbArteLearned.ItemCheck += new ItemCheckEventHandler(this.clbArteLearned_ItemCheck);
             this.subTabArtes.Controls.Add(this.clbArteLearned);
 
-            var btnArteLearnedAll = new Button();
+            var btnArteLearnedAll = new UiButton();
             btnArteLearnedAll.Text = LangText("全选", "全選");
             btnArteLearnedAll.Location = new Point(6, 314);
             btnArteLearnedAll.Size = new Size(60, 22);
             btnArteLearnedAll.Click += new System.EventHandler(this.btnArteLearnedSelectAll_Click);
             this.subTabArtes.Controls.Add(btnArteLearnedAll);
 
-            var btnArteLearnedNone = new Button();
+            var btnArteLearnedNone = new UiButton();
             btnArteLearnedNone.Text = LangText("全不选", "全解除");
             btnArteLearnedNone.Location = new Point(72, 314);
             btnArteLearnedNone.Size = new Size(60, 22);
@@ -884,7 +899,7 @@ namespace TOAHEX
             this.pnlArteUsage.Location = new Point(355, 130);
             this.pnlArteUsage.Size = new Size(390, 180);
             this.pnlArteUsage.AutoScroll = true;
-            this.numArteUsage = new NumericUpDown[25];
+            this.numArteUsage = new UiNumberBox[25];
             this.lblArteUsage = new Label[25];
             for (int i = 0; i < 25; i++)
             {
@@ -893,7 +908,7 @@ namespace TOAHEX
                 this.lblArteUsage[i].Size = new Size(120, 20);
                 this.lblArteUsage[i].Location = new Point(5, 5 + i * 26);
                 this.pnlArteUsage.Controls.Add(this.lblArteUsage[i]);
-                this.numArteUsage[i] = new NumericUpDown();
+                this.numArteUsage[i] = new UiNumberBox();
                 this.numArteUsage[i].Minimum = 0;
                 this.numArteUsage[i].Maximum = 65535;
                 this.numArteUsage[i].Size = new Size(80, 20);
@@ -907,7 +922,7 @@ namespace TOAHEX
 
         private void InitSubTabADSkill()
         {
-            this.clbADSkills = new CheckedListBox();
+            this.clbADSkills = new UiCheckList();
             this.clbADSkills.Location = new Point(6, 6);
             this.clbADSkills.Size = new Size(740, 280);
             this.clbADSkills.ItemCheck += new ItemCheckEventHandler(this.clbADSkills_ItemCheck);
@@ -918,21 +933,21 @@ namespace TOAHEX
                 this.clbADSkills.Items.Add(string.Format("{0:D2}: {1}", i, ADSkillDatabase.GetName(i)));
             }
 
-            this.btnADSelectAll = new Button();
+            this.btnADSelectAll = new UiButton();
             this.btnADSelectAll.Text = LangText("全选", "全選択");
             this.btnADSelectAll.Location = new Point(6, 292);
             this.btnADSelectAll.Size = new Size(70, 22);
             this.btnADSelectAll.Click += new System.EventHandler(this.btnADSelectAll_Click);
             this.subTabADSkill.Controls.Add(this.btnADSelectAll);
 
-            this.btnADDeselectAll = new Button();
+            this.btnADDeselectAll = new UiButton();
             this.btnADDeselectAll.Text = LangText("全不选", "全解除");
             this.btnADDeselectAll.Location = new Point(82, 292);
             this.btnADDeselectAll.Size = new Size(70, 22);
             this.btnADDeselectAll.Click += new System.EventHandler(this.btnADDeselectAll_Click);
             this.subTabADSkill.Controls.Add(this.btnADDeselectAll);
 
-            this.btnADLearnAll = new Button();
+            this.btnADLearnAll = new UiButton();
             this.btnADLearnAll.Text = LangText("全掌握", "全習得");
             this.btnADLearnAll.Location = new Point(158, 292);
             this.btnADLearnAll.Size = new Size(70, 22);
@@ -942,14 +957,14 @@ namespace TOAHEX
 
         private void InitSubTabTitle()
         {
-            this.btnTitleOpenAll = new Button();
+            this.btnTitleOpenAll = new UiButton();
             this.btnTitleOpenAll.Text = LangText("称号全开", "称号全開放");
             this.btnTitleOpenAll.Location = new Point(6, 6);
             this.btnTitleOpenAll.Size = new Size(100, 24);
             this.btnTitleOpenAll.Click += new System.EventHandler(this.btnTitleOpenAll_Click);
             this.subTabTitle.Controls.Add(this.btnTitleOpenAll);
 
-            this.clbTitles = new CheckedListBox();
+            this.clbTitles = new UiCheckList();
             this.clbTitles.Location = new Point(6, 36);
             this.clbTitles.Size = new Size(740, 330);
             this.clbTitles.CheckOnClick = true; // 单击行即勾选/取消，无需先选中再点击
@@ -1018,7 +1033,7 @@ namespace TOAHEX
             grpMax.Text = LangText("谱石最大值", "FSチャンバー最大値");
             grpMax.Location = new Point(8, 422);
             grpMax.Size = new Size(540, 64);
-            this.numFSChamberMax = new NumericUpDown[4];
+            this.numFSChamberMax = new UiNumberBox[4];
             string[] maxLabels = { LangText("赤", "赤"), LangText("青", "青"), LangText("緑", "緑"), LangText("黄", "黄") };
             for (int i = 0; i < 4; i++)
             {
@@ -1028,7 +1043,7 @@ namespace TOAHEX
                 lbl.Size = new Size(45, 18);
                 grpMax.Controls.Add(lbl);
 
-                this.numFSChamberMax[i] = new NumericUpDown();
+                this.numFSChamberMax[i] = new UiNumberBox();
                 this.numFSChamberMax[i].Minimum = 0;
                 this.numFSChamberMax[i].Maximum = 255;
                 this.numFSChamberMax[i].Size = new Size(70, 20);
@@ -1039,14 +1054,14 @@ namespace TOAHEX
             }
             this.tabFSChamber.Controls.Add(grpMax);
 
-            this.btnFSAllMax = new Button();
+            this.btnFSAllMax = new UiButton();
             this.btnFSAllMax.Text = LangText("全部满级", "全LvMAX");
             this.btnFSAllMax.Location = new Point(560, 428);
             this.btnFSAllMax.Size = new Size(90, 24);
             this.btnFSAllMax.Click += new System.EventHandler(this.btnFSAllMax_Click);
             this.tabFSChamber.Controls.Add(this.btnFSAllMax);
 
-            this.btnFSAllReset = new Button();
+            this.btnFSAllReset = new UiButton();
             this.btnFSAllReset.Text = LangText("全部重置", "全リセット");
             this.btnFSAllReset.Location = new Point(660, 428);
             this.btnFSAllReset.Size = new Size(90, 24);
@@ -1070,7 +1085,7 @@ namespace TOAHEX
             lblCookingTitle.Size = new Size(200, 16);
             this.tabCooking.Controls.Add(lblCookingTitle);
 
-            this.clbCooking = new CheckedListBox();
+            this.clbCooking = new UiCheckList();
             this.clbCooking.Location = new Point(12, 30);
             this.clbCooking.Size = new Size(320, 280);
             this.clbCooking.CheckOnClick = true;
@@ -1083,14 +1098,14 @@ namespace TOAHEX
             }
             this.tabCooking.Controls.Add(this.clbCooking);
 
-            this.btnCookingSelectAll = new Button();
+            this.btnCookingSelectAll = new UiButton();
             this.btnCookingSelectAll.Text = LangText("全选", "全選択");
             this.btnCookingSelectAll.Location = new Point(12, 314);
             this.btnCookingSelectAll.Size = new Size(70, 22);
             this.btnCookingSelectAll.Click += new System.EventHandler(this.btnCookingSelectAll_Click);
             this.tabCooking.Controls.Add(this.btnCookingSelectAll);
 
-            this.btnCookingDeselectAll = new Button();
+            this.btnCookingDeselectAll = new UiButton();
             this.btnCookingDeselectAll.Text = LangText("全不选", "全解除");
             this.btnCookingDeselectAll.Location = new Point(87, 314);
             this.btnCookingDeselectAll.Size = new Size(70, 22);
@@ -1119,7 +1134,7 @@ namespace TOAHEX
             this.tabCooking.Controls.Add(this.cmbCookingChar);
 
             this.lblCookingMasteryName = new Label[20];
-            this.numCookingMastery = new NumericUpDown[20];
+            this.numCookingMastery = new UiNumberBox[20];
             this.lblCookingMasteryStar = new Label[20];
             for (int i = 0; i < 20; i++)
             {
@@ -1132,7 +1147,7 @@ namespace TOAHEX
                 this.lblCookingMasteryName[i].Location = new Point(342 + col * 210, 65 + row * 24);
                 this.tabCooking.Controls.Add(this.lblCookingMasteryName[i]);
 
-                this.numCookingMastery[i] = new NumericUpDown();
+                this.numCookingMastery[i] = new UiNumberBox();
                 this.numCookingMastery[i].Minimum = 0;
                 this.numCookingMastery[i].Maximum = 255;
                 this.numCookingMastery[i].Size = new Size(72, 20);
@@ -1173,7 +1188,7 @@ namespace TOAHEX
             lblVer.Size = new Size(140, 20);
             grpBase.Controls.Add(lblVer);
 
-            this.numToasysDifficulty = new NumericUpDown();
+            this.numToasysDifficulty = new UiNumberBox();
             this.numToasysDifficulty.Location = new Point(160, sy);
             this.numToasysDifficulty.Size = new Size(194, 22);
             this.numToasysDifficulty.DecimalPlaces = 6;
@@ -1226,14 +1241,14 @@ namespace TOAHEX
             grpClear.Size = new Size(366, 146);
             this.tabSystem.Controls.Add(grpClear);
 
-            this.chkSoundTest = new CheckBox();
+            this.chkSoundTest = new UiSwitch();
             this.chkSoundTest.Text = LangText("解锁音效测试等通关后菜单", "サウンドテスト等クリアメニュー解放");
             this.chkSoundTest.Location = new Point(12, 22);
             this.chkSoundTest.Size = new Size(340, 20);
             this.chkSoundTest.CheckedChanged += new System.EventHandler(this.chkSoundTest_CheckedChanged);
             grpClear.Controls.Add(this.chkSoundTest);
 
-            this.btnToasysUnlockAll = new Button();
+            this.btnToasysUnlockAll = new UiButton();
             this.btnToasysUnlockAll.Text = LangText("收集累计全开", "コレクション全開");
             this.btnToasysUnlockAll.Location = new Point(12, 48);
             this.btnToasysUnlockAll.Size = new Size(150, 24);
@@ -1254,7 +1269,7 @@ namespace TOAHEX
             grpUsage.Size = new Size(358, 150);
             this.tabSystem.Controls.Add(grpUsage);
 
-            this.numToasysCharUsage = new NumericUpDown[6];
+            this.numToasysCharUsage = new UiNumberBox[6];
             this.lblToasysUsagePct = new Label[6];
             string[] usageNames = { LangText("卢克", "ルーク"), LangText("缇娅", "ティア"), LangText("杰德", "ジェイド"), LangText("阿妮丝", "アニス"), LangText("凯", "ガイ"), LangText("娜塔莉亚", "ナタリア") };
             for (int i = 0; i < 6; i++)
@@ -1265,7 +1280,7 @@ namespace TOAHEX
                 lblChar.Size = new Size(64, 16);
                 grpUsage.Controls.Add(lblChar);
 
-                this.numToasysCharUsage[i] = new NumericUpDown();
+                this.numToasysCharUsage[i] = new UiNumberBox();
                 this.numToasysCharUsage[i].Location = new Point(80, 20 + i * 20);
                 this.numToasysCharUsage[i].Size = new Size(130, 20);
                 this.numToasysCharUsage[i].Minimum = 0;
@@ -1298,7 +1313,7 @@ namespace TOAHEX
             grpKills.Size = new Size(366, 200);
             this.tabSystemKills.Controls.Add(grpKills);
 
-            this.numToasysKillCount = new NumericUpDown[7];
+            this.numToasysKillCount = new UiNumberBox[7];
             string[] killNames = { LangText("卢克", "ルーク"), LangText("缇娅", "ティア"), LangText("杰德", "ジェイド"), LangText("阿妮丝", "アニス"), LangText("凯", "ガイ"), LangText("娜塔莉亚", "ナタリア"), LangText("阿修", "アッシュ") };
             for (int i = 0; i < 7; i++)
             {
@@ -1308,7 +1323,7 @@ namespace TOAHEX
                 lblChar.Size = new Size(64, 16);
                 grpKills.Controls.Add(lblChar);
 
-                this.numToasysKillCount[i] = new NumericUpDown();
+                this.numToasysKillCount[i] = new UiNumberBox();
                 this.numToasysKillCount[i].Location = new Point(80, 20 + i * 20);
                 this.numToasysKillCount[i].Size = new Size(130, 20);
                 this.numToasysKillCount[i].Minimum = 0;
@@ -1349,21 +1364,21 @@ namespace TOAHEX
             this.cmbItemCategory.SelectedIndexChanged += new System.EventHandler(this.cmbItemCategory_SelectedIndexChanged);
             this.tabItems.Controls.Add(this.cmbItemCategory);
 
-            this.btnGetAllItems = new Button();
+            this.btnGetAllItems = new UiButton();
             this.btnGetAllItems.Text = LangText("全道具获得", "全アイテム獲得");
             this.btnGetAllItems.Location = new Point(360, 6);
             this.btnGetAllItems.Size = new Size(110, 22);
             this.btnGetAllItems.Click += new System.EventHandler(this.btnGetAllItems_Click);
             this.tabItems.Controls.Add(this.btnGetAllItems);
 
-            this.btnGetCategoryItems = new Button();
+            this.btnGetCategoryItems = new UiButton();
             this.btnGetCategoryItems.Text = LangText("当前类别全获得", "カテゴリ全獲得");
             this.btnGetCategoryItems.Location = new Point(478, 6);
             this.btnGetCategoryItems.Size = new Size(120, 22);
             this.btnGetCategoryItems.Click += new System.EventHandler(this.btnGetCategoryItems_Click);
             this.tabItems.Controls.Add(this.btnGetCategoryItems);
 
-            this.btnSaveBagState = new Button();
+            this.btnSaveBagState = new UiButton();
             this.btnSaveBagState.Text = LangText("保存当前背包", "現在のバッグを保存");
             this.btnSaveBagState.Location = new Point(606, 6);
             this.btnSaveBagState.Size = new Size(120, 22);
@@ -1402,7 +1417,7 @@ namespace TOAHEX
             this.tabItems.Controls.Add(this.dgvItems);
         }
 
-        private NumericUpDown AddNumericRow(Control parent, string label, int x, ref int y, decimal min, decimal max, int fieldWidth = 200)
+        private UiNumberBox AddNumericRow(Control parent, string label, int x, ref int y, decimal min, decimal max, int fieldWidth = 200)
         {
             var lbl = new Label();
             lbl.Text = label;
@@ -1410,7 +1425,7 @@ namespace TOAHEX
             lbl.Size = new Size(140, 20);
             parent.Controls.Add(lbl);
 
-            var num = new NumericUpDown();
+            var num = new UiNumberBox();
             num.Location = new Point(x + 148, y);
             num.Size = new Size(fieldWidth, 22);
             num.Minimum = min;
@@ -1446,6 +1461,7 @@ namespace TOAHEX
         private ToolStripMenuItem menuTools;
         private ToolStripMenuItem menuToolsCharName;
         private ToolStripMenuItem menuToolsConvertPs2;
+        private ToolStripMenuItem menuToolsNewInitial;
         private ToolStripMenuItem menuToolsBackupSave;
         private StatusStrip statusStrip;
         private ToolStripStatusLabel statusLabel;
@@ -1457,30 +1473,31 @@ namespace TOAHEX
         private TabPage tabSystem;
         private TabPage tabSystemKills;
 
-        private NumericUpDown numGald;
-        private NumericUpDown numPlayTime;
-        private NumericUpDown numClearCount;
-        private NumericUpDown numEncount;
-        private NumericUpDown numHit;
-        private NumericUpDown numGrade;
-        private NumericUpDown numCasinoChips;
+        private UiNumberBox numGald;
+        private UiNumberBox numPlayTime;
+        private UiNumberBox numClearCount;
+        private UiNumberBox numEncount;
+        private UiNumberBox numHit;
+        private UiNumberBox numGrade;
+        private UiNumberBox numCasinoChips;
         private Label lblVersion;
         private Label lblDifficulty;
         private Label lblPartyCount;
         private Label lblLocation;
 
-        private CheckBox chkCCore;
-        private CheckBox chkFSChamber;
+        private UiSwitch chkCCore;
+        private UiSwitch chkFSChamber;
+        private UiSwitch chkDropRate;
 
-        private Button btnJournalAll;
-        private Button btnItemBookAll;
-        private Button btnMapAll;
+        private UiButton btnJournalAll;
+        private UiButton btnItemBookAll;
+        private UiButton btnMapAll;
 
-        private Button btnGetAllEquip;
+        private UiButton btnGetAllEquip;
 
-        private Button btnGetAllItems;
-        private Button btnGetCategoryItems;
-        private Button btnSaveBagState;
+        private UiButton btnGetAllItems;
+        private UiButton btnGetCategoryItems;
+        private UiButton btnSaveBagState;
 
         private ComboBox cmbCharSelect;
         private TabControl charInnerTab;
@@ -1488,68 +1505,68 @@ namespace TOAHEX
         private GroupBox _grpStats;
         private Panel pnlStatBasic;
         private Panel pnlStatCombat;
-        private Button btnStatToggle;
+        private UiButton btnStatToggle;
         private TabPage subTabEquip;
         private TabPage subTabArtes;
         private TabPage subTabADSkill;
         private TabPage subTabTitle;
-        private NumericUpDown numLevel;
-        private NumericUpDown numExp;
-        private NumericUpDown numHP;
-        private NumericUpDown numTP;
-        private NumericUpDown numMaxHP;
-        private NumericUpDown numMaxTP;
-        private NumericUpDown numBasePATK;
-        private NumericUpDown numBasePDEF;
-        private NumericUpDown numBaseFATK;
-        private NumericUpDown numBaseFDEF;
-        private NumericUpDown numBaseAGI;
-        private NumericUpDown numBaseLUCK;
-        private NumericUpDown numOvlGauge;
-        private NumericUpDown numKillCount;
+        private UiNumberBox numLevel;
+        private UiNumberBox numExp;
+        private UiNumberBox numHP;
+        private UiNumberBox numTP;
+        private UiNumberBox numMaxHP;
+        private UiNumberBox numMaxTP;
+        private UiNumberBox numBasePATK;
+        private UiNumberBox numBasePDEF;
+        private UiNumberBox numBaseFATK;
+        private UiNumberBox numBaseFDEF;
+        private UiNumberBox numBaseAGI;
+        private UiNumberBox numBaseLUCK;
+        private UiNumberBox numOvlGauge;
+        private UiNumberBox numKillCount;
         private Label lblTitle;
-        private Button btnTitleChange;
+        private UiButton btnTitleChange;
         private Label[] lblEquip;
-        private Button[] btnEquipChange;
+        private UiButton[] btnEquipChange;
         private ComboBox cmbDifficulty;
         private ComboBox cmbLeader;
         private Label[] lblArte;
-        private Button[] btnArteChange;
-        private CheckedListBox clbArteLearned;
+        private UiButton[] btnArteChange;
+        private UiCheckList clbArteLearned;
 
-        private NumericUpDown numGrowthPoints;
-        private CheckBox chkLevelGrowth;
-        private NumericUpDown numGrowHP;
-        private NumericUpDown numGrowTP;
-        private NumericUpDown numGrowPATK;
-        private NumericUpDown numGrowPDEF;
-        private NumericUpDown numGrowFATK;
-        private NumericUpDown numGrowFDEF;
-        private NumericUpDown numGrowAGI;
-        private NumericUpDown numGrowLUK;
-        private CheckedListBox clbADSkills;
-        private Button btnADSelectAll;
-        private Button btnADDeselectAll;
-        private Button btnADLearnAll;
-        private Button btnTitleOpenAll;
-        private CheckedListBox clbTitles;
+        private UiNumberBox numGrowthPoints;
+        private UiSwitch chkLevelGrowth;
+        private UiNumberBox numGrowHP;
+        private UiNumberBox numGrowTP;
+        private UiNumberBox numGrowPATK;
+        private UiNumberBox numGrowPDEF;
+        private UiNumberBox numGrowFATK;
+        private UiNumberBox numGrowFDEF;
+        private UiNumberBox numGrowAGI;
+        private UiNumberBox numGrowLUK;
+        private UiCheckList clbADSkills;
+        private UiButton btnADSelectAll;
+        private UiButton btnADDeselectAll;
+        private UiButton btnADLearnAll;
+        private UiButton btnTitleOpenAll;
+        private UiCheckList clbTitles;
 
         private ComboBox cmbItemCategory;
         private DataGridView dgvItems;
         private Label lblItemWheelHint;
         private TextBox txtItemSearch;
 
-        private CheckedListBox clbCooking;
-        private Button btnCookingSelectAll;
-        private Button btnCookingDeselectAll;
+        private UiCheckList clbCooking;
+        private UiButton btnCookingSelectAll;
+        private UiButton btnCookingDeselectAll;
         private PictureBox picCharPortrait;
         private ComboBox[] cmbPartySlot;
-        private NumericUpDown numCCorePATK;
-        private NumericUpDown numCCorePDEF;
-        private NumericUpDown numCCoreFATK;
-        private NumericUpDown numCCoreFDEF;
-        private NumericUpDown numCCoreAGI;
-        private NumericUpDown numCCoreLUK;
+        private UiNumberBox numCCorePATK;
+        private UiNumberBox numCCorePDEF;
+        private UiNumberBox numCCoreFATK;
+        private UiNumberBox numCCoreFDEF;
+        private UiNumberBox numCCoreAGI;
+        private UiNumberBox numCCoreLUK;
 
         private TabPage tabFSChamber;
         private TabPage tabStoryJump;
@@ -1557,12 +1574,12 @@ namespace TOAHEX
         private TabControl subStoryTab;
 
         // Grade商店修改标签页控件
-        private CheckBox[] chkGradeShop;
+        private UiSwitch[] chkGradeShop;
         private Label lblGradeBalance;
-        private NumericUpDown numGradeBalance;
-        private Button btnGradeBalanceWrite;
-        private Button btnGradeAllOn;
-        private Button btnGradeAllOff;
+        private UiNumberBox numGradeBalance;
+        private UiButton btnGradeBalanceWrite;
+        private UiButton btnGradeAllOn;
+        private UiButton btnGradeAllOff;
 
         // 剧情跳跃标签页控件
         private Label lblStoryCurrentEvent;
@@ -1577,8 +1594,8 @@ namespace TOAHEX
         private Label lblStoryBranchSelect;
         private ListBox lstStoryBranches;
         private Label lblStoryTargetInfo;
-        private Button btnStoryJump;
-        private Button btnStoryJumpNoEvent;
+        private UiButton btnStoryJump;
+        private UiButton btnStoryJumpNoEvent;
 
         // 自定义跳转控件
         private TextBox txtCustomMap;
@@ -1587,11 +1604,11 @@ namespace TOAHEX
         private TextBox txtCustomY;
         private TextBox txtCustomZ;
         private TextBox txtCustomAngle;
-        private Button btnCustomSearchMap;
-        private Button btnCustomSearchEvent;
-        private Button btnCustomLoadCurrent;
-        private Button btnCustomJump;
-        private Button btnCustomJumpMapOnly;
+        private UiButton btnCustomSearchMap;
+        private UiButton btnCustomSearchEvent;
+        private UiButton btnCustomLoadCurrent;
+        private UiButton btnCustomJump;
+        private UiButton btnCustomJumpMapOnly;
         private Label lblCustomHelp;
 
         // 支线修改 + 能力习得 控件
@@ -1599,53 +1616,53 @@ namespace TOAHEX
         private TextBox txtSideSearch;
         private ListBox lstSideQuests;
         private Label lblSideTargetInfo;
-        private Button btnSideJump;
-        private Button btnSideToggleComplete;
-        private Button btnSideAllDone;
-        private Button btnSideAllReset;
+        private UiButton btnSideJump;
+        private UiButton btnSideToggleComplete;
+        private UiButton btnSideAllDone;
+        private UiButton btnSideAllReset;
         private ListBox lstQuestSummary;
         private Label[] lblAbilityItems;
         private Label lblSideDoneStatus;
         private ComboBox cmbFSCharSelect;
         private DataGridView dgvFSChamber;
-        private NumericUpDown[] numFSChamberMax;
-        private Button btnFSAllMax;
-        private Button btnFSAllReset;
+        private UiNumberBox[] numFSChamberMax;
+        private UiButton btnFSAllMax;
+        private UiButton btnFSAllReset;
 
         private Panel pnlArteUsage;
-        private NumericUpDown[] numArteUsage;
+        private UiNumberBox[] numArteUsage;
         private Label[] lblArteUsage;
 
-        private NumericUpDown[] numCookingMastery;
+        private UiNumberBox[] numCookingMastery;
         private Label[] lblCookingMasteryName;
         private Label[] lblCookingMasteryStar;
         private ComboBox cmbCookingChar;
 
-        private NumericUpDown numToasysDifficulty;
-        private NumericUpDown numToasysGald;
-        private NumericUpDown numToasysPlaytime;
-        private NumericUpDown numToasysGaldSpent;
-        private NumericUpDown numToasysSaveCount;
-        private NumericUpDown numToasysEncounter;
-        private NumericUpDown numToasysClearCount;
-        private NumericUpDown numToasysEscape;
-        private NumericUpDown numToasysMaxDamage;
-        private NumericUpDown numToasysMaxCombo;
-        private NumericUpDown numToasysDamageDealt;
-        private NumericUpDown numToasysDamageTaken;
-        private NumericUpDown numToasysBattleTime;
-        private CheckBox chkSoundTest;
-        private Button btnToasysUnlockAll;
-        private NumericUpDown[] numToasysCharUsage;
+        private UiNumberBox numToasysDifficulty;
+        private UiNumberBox numToasysGald;
+        private UiNumberBox numToasysPlaytime;
+        private UiNumberBox numToasysGaldSpent;
+        private UiNumberBox numToasysSaveCount;
+        private UiNumberBox numToasysEncounter;
+        private UiNumberBox numToasysClearCount;
+        private UiNumberBox numToasysEscape;
+        private UiNumberBox numToasysMaxDamage;
+        private UiNumberBox numToasysMaxCombo;
+        private UiNumberBox numToasysDamageDealt;
+        private UiNumberBox numToasysDamageTaken;
+        private UiNumberBox numToasysBattleTime;
+        private UiSwitch chkSoundTest;
+        private UiButton btnToasysUnlockAll;
+        private UiNumberBox[] numToasysCharUsage;
         private Label[] lblToasysUsagePct;
-        private NumericUpDown[] numToasysKillCount;
+        private UiNumberBox[] numToasysKillCount;
 
-        private Button btnMaxAllLevel;
-        private Button btnAllTitles;
-        private Button btnAllADSkills;
-        private Button btnAllFSMax;
-        private Button btnAllCookingMax;
-        private Button btnAllItemsMax;
+        private UiButton btnMaxAllLevel;
+        private UiButton btnAllTitles;
+        private UiButton btnAllADSkills;
+        private UiButton btnAllFSMax;
+        private UiButton btnAllCookingMax;
+        private UiButton btnAllItemsMax;
 
         private void InitStoryJumpTab()
         {
@@ -1775,7 +1792,7 @@ namespace TOAHEX
             this.lblStoryTargetInfo.Text = "";
             tabMainJump.Controls.Add(this.lblStoryTargetInfo);
 
-            this.btnStoryJump = new Button();
+            this.btnStoryJump = new UiButton();
             this.btnStoryJump.Text = LangText("跳转（地图+事件）", "ジャンプ(マップ+イベント)");
             this.btnStoryJump.Location = new Point(66, 300);
             this.btnStoryJump.Size = new Size(200, 30);
@@ -1783,7 +1800,7 @@ namespace TOAHEX
             this.btnStoryJump.Click += new System.EventHandler(this.btnStoryJump_Click);
             tabMainJump.Controls.Add(this.btnStoryJump);
 
-            this.btnStoryJumpNoEvent = new Button();
+            this.btnStoryJumpNoEvent = new UiButton();
             this.btnStoryJumpNoEvent.Text = LangText("仅跳地图", "マップのみ");
             this.btnStoryJumpNoEvent.Location = new Point(276, 300);
             this.btnStoryJumpNoEvent.Size = new Size(140, 30);
@@ -1843,14 +1860,14 @@ namespace TOAHEX
             lblGradeEdit.Size = new Size(36, 18);
             grpBalance.Controls.Add(lblGradeEdit);
 
-            this.numGradeBalance = new NumericUpDown();
+            this.numGradeBalance = new UiNumberBox();
             this.numGradeBalance.Location = new Point(380, 19);
             this.numGradeBalance.Size = new Size(120, 22);
             this.numGradeBalance.Maximum = 9999999;
             this.numGradeBalance.ThousandsSeparator = true;
             grpBalance.Controls.Add(this.numGradeBalance);
 
-            this.btnGradeBalanceWrite = new Button();
+            this.btnGradeBalanceWrite = new UiButton();
             this.btnGradeBalanceWrite.Text = LangText("写入余额", "残高書込");
             this.btnGradeBalanceWrite.Location = new Point(510, 18);
             this.btnGradeBalanceWrite.Size = new Size(90, 26);
@@ -1899,10 +1916,10 @@ namespace TOAHEX
             grpEffects.Location = new Point(8, 66);
             grpEffects.Size = new Size(744, 282);
 
-            this.chkGradeShop = new CheckBox[29];
+            this.chkGradeShop = new UiSwitch[29];
             for (int i = 0; i < 29; i++)
             {
-                var chk = new CheckBox();
+                var chk = new UiSwitch();
                 int col = i % 3, row = i / 3;
                 chk.Text = FormatGradeEffect(i);
                 chk.Location = new Point(10 + col * 244, 20 + row * 25);
@@ -1916,14 +1933,14 @@ namespace TOAHEX
             this.tabGradeShop.Controls.Add(grpEffects);
 
             // ---- 批量按钮 + 说明 ----
-            this.btnGradeAllOn = new Button();
+            this.btnGradeAllOn = new UiButton();
             this.btnGradeAllOn.Text = LangText("全选（bit0..27）", "全選択（bit0..27）");
             this.btnGradeAllOn.Location = new Point(8, 356);
             this.btnGradeAllOn.Size = new Size(150, 28);
             this.btnGradeAllOn.Click += new System.EventHandler(this.btnGradeAllOn_Click);
             this.tabGradeShop.Controls.Add(this.btnGradeAllOn);
 
-            this.btnGradeAllOff = new Button();
+            this.btnGradeAllOff = new UiButton();
             this.btnGradeAllOff.Text = LangText("全清", "全解除");
             this.btnGradeAllOff.Location = new Point(166, 356);
             this.btnGradeAllOff.Size = new Size(110, 28);
@@ -1968,21 +1985,21 @@ namespace TOAHEX
             this.txtSideSearch.TextChanged += new System.EventHandler(this.txtSideSearch_TextChanged);
             tabSideEdit.Controls.Add(this.txtSideSearch);
 
-            this.btnSideAllDone = new Button();
+            this.btnSideAllDone = new UiButton();
             this.btnSideAllDone.Text = LangText("全部完成", "全部完了");
             this.btnSideAllDone.Location = new Point(212, 26);
             this.btnSideAllDone.Size = new Size(80, 24);
             this.btnSideAllDone.Click += new System.EventHandler(this.btnSideAllDone_Click);
             tabSideEdit.Controls.Add(this.btnSideAllDone);
 
-            this.btnSideAllReset = new Button();
+            this.btnSideAllReset = new UiButton();
             this.btnSideAllReset.Text = LangText("全部重置", "全部リセット");
             this.btnSideAllReset.Location = new Point(296, 26);
             this.btnSideAllReset.Size = new Size(80, 24);
             this.btnSideAllReset.Click += new System.EventHandler(this.btnSideAllReset_Click);
             tabSideEdit.Controls.Add(this.btnSideAllReset);
 
-            this.btnSideToggleComplete = new Button();
+            this.btnSideToggleComplete = new UiButton();
             this.btnSideToggleComplete.Text = LangText("切换完成状态", "完了状態を切替");
             this.btnSideToggleComplete.Location = new Point(380, 26);
             this.btnSideToggleComplete.Size = new Size(120, 24);
@@ -1990,7 +2007,7 @@ namespace TOAHEX
             this.btnSideToggleComplete.Click += new System.EventHandler(this.btnSideToggleComplete_Click);
             tabSideEdit.Controls.Add(this.btnSideToggleComplete);
 
-            this.btnSideJump = new Button();
+            this.btnSideJump = new UiButton();
             this.btnSideJump.Text = LangText("跳转（地图+事件+flag）", "ジャンプ(マップ+イベント+flag)");
             this.btnSideJump.Location = new Point(504, 26);
             this.btnSideJump.Size = new Size(228, 24);
@@ -2067,21 +2084,21 @@ namespace TOAHEX
             this.btnCustomSearchMap.Click += new System.EventHandler(this.btnCustomSearchMap_Click);
             this.btnCustomSearchEvent.Click += new System.EventHandler(this.btnCustomSearchEvent_Click);
 
-            this.btnCustomLoadCurrent = new Button();
+            this.btnCustomLoadCurrent = new UiButton();
             this.btnCustomLoadCurrent.Text = LangText("读入当前存档值", "現在値を取込");
             this.btnCustomLoadCurrent.Location = new Point(12, 128);
             this.btnCustomLoadCurrent.Size = new Size(108, 30);
             this.btnCustomLoadCurrent.Click += new System.EventHandler(this.btnCustomLoadCurrent_Click);
             grpCustom.Controls.Add(this.btnCustomLoadCurrent);
 
-            this.btnCustomJump = new Button();
+            this.btnCustomJump = new UiButton();
             this.btnCustomJump.Text = LangText("跳转（地图+事件）", "ジャンプ(マップ+イベント)");
             this.btnCustomJump.Location = new Point(126, 128);
             this.btnCustomJump.Size = new Size(140, 30);
             this.btnCustomJump.Click += new System.EventHandler(this.btnCustomJump_Click);
             grpCustom.Controls.Add(this.btnCustomJump);
 
-            this.btnCustomJumpMapOnly = new Button();
+            this.btnCustomJumpMapOnly = new UiButton();
             this.btnCustomJumpMapOnly.Text = LangText("仅跳地图", "マップのみ");
             this.btnCustomJumpMapOnly.Location = new Point(270, 128);
             this.btnCustomJumpMapOnly.Size = new Size(82, 30);
@@ -2140,9 +2157,9 @@ namespace TOAHEX
         }
 
         /// <summary>在自定义跳转第 0 行输入框右侧添加「搜索」按钮（双击触发）。</summary>
-        private void AddCustomSearchButton(GroupBox parent, int col, out Button btn)
+        private void AddCustomSearchButton(GroupBox parent, int col, out UiButton btn)
         {
-            btn = new Button();
+            btn = new UiButton();
             btn.Text = LangText("搜索", "検索");
             btn.Location = new Point(134 + col * 170, 26);
             btn.Size = new Size(46, 22);

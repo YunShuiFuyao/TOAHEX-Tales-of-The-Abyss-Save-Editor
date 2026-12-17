@@ -8,26 +8,28 @@ namespace TOAHEX
 {
     public class TitleSelectForm : Form
     {
+        private TextBox txtSearch;
         private DataGridView dgvTitles;
-        private Button btnOK;
-        private Button btnCancel;
+        private UiButton btnOK;
+        private UiButton btnCancel;
         private int _charSlotIndex;
         public int SelectedTitleIndex { get; private set; }
 
         public TitleSelectForm(int charSlotIndex)
         {
             _charSlotIndex = charSlotIndex;
+            InitUi();
+        }
+
+        private void InitUi()
+        {
             Text = LangText("选择称号", "称号選択");
-            Size = new Size(500, 400);
-            StartPosition = FormStartPosition.CenterParent;
-            MinimizeBox = false;
-            MaximizeBox = false;
-            FormBorderStyle = FormBorderStyle.FixedDialog;
-            try { Icon = MainForm.GetAppIcon(); } catch { }
+            UiDialogKit.PrepareForm(this, 560, 520);
+
+            txtSearch = new TextBox();
+            txtSearch.TextChanged += TxtSearch_TextChanged;
 
             dgvTitles = new DataGridView();
-            dgvTitles.Location = new Point(12, 12);
-            dgvTitles.Size = new Size(460, 300);
             dgvTitles.AllowUserToAddRows = false;
             dgvTitles.AllowUserToDeleteRows = false;
             dgvTitles.ReadOnly = true;
@@ -35,23 +37,17 @@ namespace TOAHEX
             dgvTitles.MultiSelect = false;
             dgvTitles.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
             dgvTitles.CellDoubleClick += DgvTitles_CellDoubleClick;
-            Controls.Add(dgvTitles);
 
-            btnOK = new Button();
-            btnOK.Text = LangText("确定", "OK");
-            btnOK.Location = new Point(300, 324);
-            btnOK.Size = new Size(80, 28);
+            btnOK = new UiButton { Text = LangText("确定", "OK") };
             btnOK.Click += BtnOK_Click;
-            Controls.Add(btnOK);
-
-            btnCancel = new Button();
-            btnCancel.Text = LangText("取消", "キャンセル");
-            btnCancel.Location = new Point(392, 324);
-            btnCancel.Size = new Size(80, 28);
+            btnCancel = new UiButton { Text = LangText("取消", "キャンセル") };
             btnCancel.Click += (s, e) => { DialogResult = DialogResult.Cancel; Close(); };
-            Controls.Add(btnCancel);
 
-            BuildTitleTable();
+            UiDialogKit.LayoutPicker(this, txtSearch, dgvTitles, null, btnOK, btnCancel);
+            AcceptButton = btnOK;
+            CancelButton = btnCancel;
+
+            BuildTitleTable("");
             SelectedTitleIndex = -1;
         }
 
@@ -61,12 +57,18 @@ namespace TOAHEX
             return Lang.T(cn, jp);
         }
 
-        private void BuildTitleTable()
+        private void TxtSearch_TextChanged(object sender, EventArgs e)
+        {
+            BuildTitleTable(txtSearch.Text);
+        }
+
+        private void BuildTitleTable(string keyword)
         {
             try
             {
                 bool en = LanguageConfig.Current == Language.EN;
                 string colName = LangText("名称", "名称");
+                string kw = (keyword ?? "").Trim();
                 var table = new DataTable();
                 table.Columns.Add(LangText("索引", "索引"), typeof(int));
                 if (en)
@@ -82,7 +84,16 @@ namespace TOAHEX
                 var titles = TitleDatabase.GetAllTitles(_charSlotIndex);
                 foreach (var t in titles)
                 {
-                    if (en) table.Rows.Add(t.Index, Lang.TContent(t.Cn));
+                    string enName = en ? Lang.TContent(t.Cn) : null;
+                    if (kw.Length > 0)
+                    {
+                        bool hit = t.Index.ToString().IndexOf(kw, StringComparison.OrdinalIgnoreCase) >= 0
+                            || (t.Jp ?? "").IndexOf(kw, StringComparison.OrdinalIgnoreCase) >= 0
+                            || (t.Cn ?? "").IndexOf(kw, StringComparison.OrdinalIgnoreCase) >= 0;
+                        if (en && enName != null && enName.IndexOf(kw, StringComparison.OrdinalIgnoreCase) >= 0) hit = true;
+                        if (!hit) continue;
+                    }
+                    if (en) table.Rows.Add(t.Index, enName);
                     else table.Rows.Add(t.Index, t.Jp, t.Cn);
                 }
 
@@ -100,6 +111,13 @@ namespace TOAHEX
                         dgvTitles.Columns[colJp].Width = 200;
                     if (dgvTitles.Columns.Contains(colCn))
                         dgvTitles.Columns[colCn].Width = 200;
+                }
+                // 默认选中首行，便于直接回车确定
+                if (dgvTitles.Rows.Count > 0)
+                {
+                    dgvTitles.ClearSelection();
+                    dgvTitles.Rows[0].Selected = true;
+                    dgvTitles.CurrentCell = dgvTitles.Rows[0].Cells[0];
                 }
             }
             catch { }

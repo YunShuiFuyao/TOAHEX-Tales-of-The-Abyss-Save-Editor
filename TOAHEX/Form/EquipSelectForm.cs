@@ -16,8 +16,8 @@ namespace TOAHEX
     {
         private TextBox txtSearch;
         private DataGridView dgvItems;
-        private Button btnOK;
-        private Button btnCancel;
+        private UiButton btnOK;
+        private UiButton btnCancel;
         public int SelectedEquipId { get; private set; }
 
         private readonly int _charIndex;
@@ -30,24 +30,18 @@ namespace TOAHEX
             _slotIndex = slotIndex;
             _currentId = currentId;
             SelectedEquipId = -1;
+            InitUi();
+        }
 
-            Text = LangText("选择装备", "装備選択") + " - " + SlotName(slotIndex);
-            Size = new Size(500, 420);
-            StartPosition = FormStartPosition.CenterParent;
-            MinimizeBox = false;
-            MaximizeBox = false;
-            FormBorderStyle = FormBorderStyle.FixedDialog;
-            try { Icon = MainForm.GetAppIcon(); } catch { }
+        private void InitUi()
+        {
+            Text = LangText("选择装备", "装備選択") + " - " + SlotName(_slotIndex);
+            UiDialogKit.PrepareForm(this, 520, 500);
 
             txtSearch = new TextBox();
-            txtSearch.Location = new Point(12, 12);
-            txtSearch.Size = new Size(460, 22);
             txtSearch.TextChanged += TxtSearch_TextChanged;
-            Controls.Add(txtSearch);
 
             dgvItems = new DataGridView();
-            dgvItems.Location = new Point(12, 44);
-            dgvItems.Size = new Size(460, 290);
             dgvItems.AllowUserToAddRows = false;
             dgvItems.AllowUserToDeleteRows = false;
             dgvItems.ReadOnly = true;
@@ -55,21 +49,15 @@ namespace TOAHEX
             dgvItems.MultiSelect = false;
             dgvItems.AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.Fill;
             dgvItems.CellDoubleClick += DgvItems_CellDoubleClick;
-            Controls.Add(dgvItems);
 
-            btnOK = new Button();
-            btnOK.Text = LangText("确定", "OK");
-            btnOK.Location = new Point(300, 344);
-            btnOK.Size = new Size(80, 28);
+            btnOK = new UiButton { Text = LangText("确定", "OK") };
             btnOK.Click += BtnOK_Click;
-            Controls.Add(btnOK);
-
-            btnCancel = new Button();
-            btnCancel.Text = LangText("取消", "キャンセル");
-            btnCancel.Location = new Point(392, 344);
-            btnCancel.Size = new Size(80, 28);
+            btnCancel = new UiButton { Text = LangText("取消", "キャンセル") };
             btnCancel.Click += (s, e) => { DialogResult = DialogResult.Cancel; Close(); };
-            Controls.Add(btnCancel);
+
+            UiDialogKit.LayoutPicker(this, txtSearch, dgvItems, null, btnOK, btnCancel);
+            AcceptButton = btnOK;
+            CancelButton = btnCancel;
 
             BuildTable("");
         }

@@ -404,6 +404,27 @@ namespace TOAHEX
         public const int GLOBAL_FLAG_C_CORE = 2007;        // 新手教程「CC符」完成 → 解锁 C·コア(响律符)
         public const int GLOBAL_FLAG_FS_CHAMBER = 2009;    // 新手教程「FS嵌石」完成 → 解锁 FSチャンバー(音素质点嵌石)
 
+        // ===== 用户样本差分（2026-12-17）：道具掉落率 100% / 角色状态 / 卢克发型 =====
+        // 道具掉落率 100%（flag 2014 / 0x313 bit6）：按用户实测——置位=开启 100% 掉落，清零=普通掉落
+        public const int GLOBAL_FLAG_DROP_RATE_100 = 2014;
+        // 角色状态异常（样本 8 组仅差角色块 +0x88 一个字节；位图，可同时多选）：
+        public const int CHAR_STATUS = 0x88;               // u8 状态异常位图（每角色）
+        public const int CHAR_STATUS_DEATH = 0x01;         // 死亡/战斗不能
+        public const int CHAR_STATUS_POISON = 0x02;        // 中毒
+        public const int CHAR_STATUS_PARALYSIS = 0x04;     // 麻痹
+        public const int CHAR_STATUS_STONE = 0x08;         // 石化
+        public const int CHAR_STATUS_SEAL = 0x10;          // 封印
+        public const int CHAR_STATUS_WEAK = 0x20;          // 虚弱
+        public const int CHAR_STATUS_SICK = 0x40;          // 生病
+        // 卢克发型（长发/短发样本仅差三处，短=1/1/1，长=0/0/0）：
+        public const int GLOBAL_FLAG_LUKE_SHORT_HAIR = 2005;   // 0x312 bit5：1=短发，0=长发
+        public const int HEADER_LUKE_HAIR_FLAG = 0x008C;       // 头块 u32：1=短发，0=长发（存档槽预览）
+        public const int SCRIPT_VAR_LUKE_HAIR = 152;           // var152：1=短发，0=长发
+        // 角色块 +0x15（CHAR_LEVEL_FLAGS 的第 2 字节）：头发模型本体；用户样本 短=0 / 长=1
+        public const int CHAR_HAIR_MODEL = 0x15;
+        // var774：状态异常特效计数。用户样本：正常=type0x0300/high0x0875/val0；有状态=type0x0200/val8
+        public const int SCRIPT_VAR_STATUS_FX = 774;
+
         // TOASYS 布局（sub_37D584 保存 / sub_3A9840 加载；数据区 = 运行时结构 unk_53C924 镜像）
         // 2026-08-19 双存档 diff + 用户记录交叉验证 + IDA（sub_333800 菜单构建/sub_199xxx 统计API族）定案：
         public const int TOASYS_VERSION = 0x04;            // float 0.2 版本号（只读）

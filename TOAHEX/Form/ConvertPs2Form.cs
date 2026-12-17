@@ -11,152 +11,131 @@ namespace TOAHEX
         private TextBox txtMainPath;
         private TextBox txtSysPath;
         private TextBox txtOutput;
-        private Button btnBrowseMain;
-        private Button btnBrowseSys;
-        private Button btnBrowseDir;
+        private UiButton btnBrowseMain;
+        private UiButton btnBrowseSys;
+        private UiButton btnBrowseDir;
         private CheckBox chkOutputMain;
         private CheckBox chkOutputSys;
         private Label lblSlot;
-        private Button btnConvert;
+        private UiButton btnConvert;
         private Label lblResult;
+        // 语言切换需重刷的文本控件（本窗体独立于 MainForm，不参与 Lang.ApplyTree）
+        private Label _lblCardTitle;
+        private readonly Label[] _caps = new Label[3];
+        private readonly UiButton[] _browses = new UiButton[3];
+        private Func<string> _rebuildResult; // 结果文本渲染器（切语言时按当前语言重生成）
 
         public ConvertPs2Form(string prefillMain = null, string prefillSys = null, Icon icon = null)
         {
             Text = LangText("PS2 → 3DS 存档转换", "PS2 → 3DS セーブ変換");
             AutoScaleMode = AutoScaleMode.None;
-            // 用 ClientSize 而非 Size，保证按钮等控件相对客户区定位、绝不越出窗口
-            // 2026-09-03：整体缩小布局，并支持文件拖入输入框
-            ClientSize = new Size(524, 332);
-            StartPosition = FormStartPosition.CenterParent;
-            MinimizeBox = false;
-            MaximizeBox = false;
-            FormBorderStyle = FormBorderStyle.FixedDialog;
+            UiDialogKit.PrepareForm(this, 560, 400);
             if (icon != null) this.Icon = icon;
 
-            // === 输入区 GroupBox（整合三项输入、两个复选框、自动槽位识别）===
-            var grpInput = new GroupBox();
-            grpInput.Text = LangText("存档文件与输出设置（可直接拖入文件）", "セーブデータと出力設定（ドラッグ＆ドロップ対応）");
-            grpInput.Location = new Point(12, 12);
-            grpInput.Size = new Size(500, 164);
-            Controls.Add(grpInput);
+            // === 输入区卡片（三项输入 + 两个输出选项 + 自动槽位识别）===
+            int cw = ClientSize.Width, chh = ClientSize.Height;
+            var card = new UiCard();
+            card.SetBounds(Ui.S(16), Ui.S(14), cw - Ui.S(32), Ui.S(234));
+            Controls.Add(card);
 
-            int labelW = 104;
-            int pathX = 116;
-            int pathW = 286;
-            int btnX = 408;
-            int btnW = 80;
-            int rowH = 28;
-            int startY = 24;
+            int padX = Ui.S(18), labelW = Ui.S(116), rowH = Ui.S(34);
+            int pathX = padX + labelW + Ui.S(8);
+            int btnW = Ui.S(78);
+            int pathW = card.Width - pathX - btnW - Ui.S(14) - Ui.S(8);
+            int startY = Ui.S(44);
+
+            var lblCardTitle = new Label
+            {
+                Text = LangText("存档文件与输出设置（可直接拖入文件）", "セーブデータと出力設定（ドラッグ＆ドロップ対応）"),
+                AutoSize = false, Font = Ui.Font(14.5f, true), ForeColor = Ui.Ink, BackColor = Color.White,
+                TextAlign = ContentAlignment.MiddleLeft, UseMnemonic = false
+            };
+            lblCardTitle.SetBounds(padX, Ui.S(14), card.Width - padX * 2, Ui.S(18));
+            card.Controls.Add(lblCardTitle);
+            _lblCardTitle = lblCardTitle;
+
+            int capIdx = 0, browseIdx = 0;
+            Label AddCap(string text, int y)
+            {
+                var l = new Label
+                {
+                    Text = text, AutoSize = false, Font = Ui.Font(12f, true), ForeColor = Ui.Label, BackColor = Color.White,
+                    TextAlign = ContentAlignment.MiddleRight, UseMnemonic = false
+                };
+                l.SetBounds(padX, y, labelW, rowH);
+                card.Controls.Add(l);
+                if (capIdx < _caps.Length) _caps[capIdx++] = l;
+                return l;
+            }
+            UiButton AddBrowse(int y, EventHandler handler)
+            {
+                var b = new UiButton { Kind = UiButtonKind.Soft, Text = LangText("浏览…", "参照…"), Font = Ui.Font(12f, true), BackColor = Color.White };
+                b.SetBounds(pathX + pathW + Ui.S(8), y, btnW, Ui.S(32));
+                b.Click += handler;
+                card.Controls.Add(b);
+                if (browseIdx < _browses.Length) _browses[browseIdx++] = b;
+                return b;
+            }
 
             // 主存档
-            var lblMain = new Label();
-            lblMain.Text = LangText("PS2 主存档：", "PS2 メインセーブ：");
-            lblMain.Location = new Point(10, startY + 3);
-            lblMain.Size = new Size(labelW, 20);
-            lblMain.AutoSize = false;
-            lblMain.TextAlign = ContentAlignment.MiddleRight;
-            grpInput.Controls.Add(lblMain);
-
-            txtMainPath = new TextBox();
-            txtMainPath.Location = new Point(pathX, startY);
-            txtMainPath.Size = new Size(pathW, 22);
-            txtMainPath.Text = prefillMain ?? string.Empty;
+            AddCap(LangText("PS2 主存档:", "PS2 メインセーブ:"), startY);
+            txtMainPath = new TextBox { Text = prefillMain ?? string.Empty };
             txtMainPath.TextChanged += (s, e) => UpdateSlotLabel();
-            grpInput.Controls.Add(txtMainPath);
-
-            btnBrowseMain = new Button();
-            btnBrowseMain.Text = LangText("浏览…", "参照…");
-            btnBrowseMain.Location = new Point(btnX, startY - 1);
-            btnBrowseMain.Size = new Size(btnW, 24);
-            btnBrowseMain.Click += BtnBrowseMain_Click;
-            grpInput.Controls.Add(btnBrowseMain);
+            UiDialogKit.AddTextField(card, Color.White, txtMainPath, pathX, startY, pathW, rowH);
+            btnBrowseMain = AddBrowse(startY, BtnBrowseMain_Click);
 
             // 系统存档
-            int y2 = startY + rowH;
-            var lblSys = new Label();
-            lblSys.Text = LangText("PS2 系统存档：", "PS2 システムセーブ：");
-            lblSys.Location = new Point(10, y2 + 3);
-            lblSys.Size = new Size(labelW, 20);
-            lblSys.AutoSize = false;
-            lblSys.TextAlign = ContentAlignment.MiddleRight;
-            grpInput.Controls.Add(lblSys);
-
-            txtSysPath = new TextBox();
-            txtSysPath.Location = new Point(pathX, y2);
-            txtSysPath.Size = new Size(pathW, 22);
-            txtSysPath.Text = prefillSys ?? string.Empty;
-            grpInput.Controls.Add(txtSysPath);
-
-            btnBrowseSys = new Button();
-            btnBrowseSys.Text = LangText("浏览…", "参照…");
-            btnBrowseSys.Location = new Point(btnX, y2 - 1);
-            btnBrowseSys.Size = new Size(btnW, 24);
-            btnBrowseSys.Click += BtnBrowseSys_Click;
-            grpInput.Controls.Add(btnBrowseSys);
+            int y2 = startY + rowH + Ui.S(4);
+            AddCap(LangText("PS2 系统存档:", "PS2 システムセーブ:"), y2);
+            txtSysPath = new TextBox { Text = prefillSys ?? string.Empty };
+            txtSysPath.TextChanged += (s, e) => UpdateSlotLabel();
+            UiDialogKit.AddTextField(card, Color.White, txtSysPath, pathX, y2, pathW, rowH);
+            btnBrowseSys = AddBrowse(y2, BtnBrowseSys_Click);
 
             // 输出目录
-            int y3 = startY + rowH * 2;
-            var lblOutput = new Label();
-            lblOutput.Text = LangText("输出目录：", "出力フォルダ：");
-            lblOutput.Location = new Point(10, y3 + 3);
-            lblOutput.Size = new Size(labelW, 20);
-            lblOutput.AutoSize = false;
-            lblOutput.TextAlign = ContentAlignment.MiddleRight;
-            grpInput.Controls.Add(lblOutput);
-
+            int y3 = y2 + rowH + Ui.S(4);
+            AddCap(LangText("输出目录:", "出力フォルダ:"), y3);
             txtOutput = new TextBox();
-            txtOutput.Location = new Point(pathX, y3);
-            txtOutput.Size = new Size(pathW, 22);
-            grpInput.Controls.Add(txtOutput);
+            UiDialogKit.AddTextField(card, Color.White, txtOutput, pathX, y3, pathW, rowH);
+            btnBrowseDir = AddBrowse(y3, BtnBrowseDir_Click);
 
-            btnBrowseDir = new Button();
-            btnBrowseDir.Text = LangText("浏览…", "参照…");
-            btnBrowseDir.Location = new Point(btnX, y3 - 1);
-            btnBrowseDir.Size = new Size(btnW, 24);
-            btnBrowseDir.Click += BtnBrowseDir_Click;
-            grpInput.Controls.Add(btnBrowseDir);
-
-            // 输出选项复选框（横向并排）
-            int y4 = startY + rowH * 3 + 2;
-            chkOutputMain = new CheckBox();
-            chkOutputMain.Text = LangText("输出游戏存档", "メインセーブを出力");
-            chkOutputMain.Location = new Point(pathX, y4);
-            chkOutputMain.Size = new Size(140, 22);
-            chkOutputMain.AutoSize = false;
-            chkOutputMain.Checked = true;
-            grpInput.Controls.Add(chkOutputMain);
-
-            chkOutputSys = new CheckBox();
-            chkOutputSys.Text = LangText("输出系统存档", "システムセーブを出力");
-            chkOutputSys.Location = new Point(pathX + 148, y4);
-            chkOutputSys.Size = new Size(160, 22);
-            chkOutputSys.AutoSize = false;
-            chkOutputSys.Checked = true;
-            grpInput.Controls.Add(chkOutputSys);
+            // 输出选项（开关式复选框，横向并排）
+            int y4 = y3 + rowH + Ui.S(8);
+            chkOutputMain = new UiSwitch { Text = LangText("输出游戏存档", "メインセーブを出力"), Checked = true, BackColor = Color.White, Font = Ui.Font(12f, false), TextColor = Ui.Hex("#2A3346") };
+            chkOutputMain.SetBounds(pathX - Ui.S(4), y4, Ui.S(168), Ui.S(30));
+            card.Controls.Add(chkOutputMain);
+            chkOutputSys = new UiSwitch { Text = LangText("输出系统存档", "システムセーブを出力"), Checked = true, BackColor = Color.White, Font = Ui.Font(12f, false), TextColor = Ui.Hex("#2A3346") };
+            chkOutputSys.SetBounds(pathX + Ui.S(176), y4, Ui.S(168), Ui.S(30));
+            card.Controls.Add(chkOutputSys);
 
             // 槽位识别行
-            int y5 = startY + rowH * 4 + 2;
+            int y5 = y4 + Ui.S(34);
             lblSlot = new Label();
-            lblSlot.Location = new Point(pathX, y5);
-            lblSlot.Size = new Size(pathW + btnW + 6, 18);
             lblSlot.AutoSize = false;
-            lblSlot.ForeColor = Color.DimGray;
-            grpInput.Controls.Add(lblSlot);
+            lblSlot.Font = Ui.Font(11.5f);
+            lblSlot.ForeColor = Ui.Faint2;
+            lblSlot.BackColor = Color.White;
+            lblSlot.TextAlign = ContentAlignment.MiddleLeft;
+            lblSlot.SetBounds(pathX, y5, card.Width - pathX - Ui.S(16), Ui.S(20));
+            card.Controls.Add(lblSlot);
             UpdateSlotLabel();
 
             // === 结果区 ===
             lblResult = new Label();
-            lblResult.Location = new Point(12, 182);
-            lblResult.Size = new Size(500, 100);
             lblResult.AutoSize = false;
+            lblResult.Font = Ui.Font(11.5f);
+            lblResult.ForeColor = Ui.Hex("#3A4942");
+            lblResult.BackColor = Ui.Paper;
+            lblResult.TextAlign = ContentAlignment.TopLeft;
+            lblResult.UseMnemonic = false;
+            lblResult.SetBounds(Ui.S(22), Ui.S(258), cw - Ui.S(44), Ui.S(84));
             Controls.Add(lblResult);
 
-            // === 按钮区（底部居右，仅保留“开始转换”；关闭用标题栏 X）===
-            btnConvert = new Button();
-            btnConvert.Text = LangText("开始转换", "変換開始");
-            btnConvert.Size = new Size(120, 30);
+            // === 按钮区（底部居右）===
+            btnConvert = new UiButton { Kind = UiButtonKind.Primary, Text = LangText("开始转换", "変換開始"), Font = Ui.Font(13f, true), BackColor = Ui.Paper };
+            btnConvert.Size = new Size(Ui.S(124), Ui.S(36));
             btnConvert.Anchor = AnchorStyles.Bottom | AnchorStyles.Right;
-            btnConvert.Location = new Point(ClientSize.Width - 132, ClientSize.Height - 42);
+            btnConvert.Location = new Point(cw - Ui.S(16) - Ui.S(124), chh - Ui.S(16) - Ui.S(36));
             btnConvert.Click += BtnConvert_Click;
             Controls.Add(btnConvert);
             AcceptButton = btnConvert;
@@ -168,6 +147,42 @@ namespace TOAHEX
             AllowDrop = true;
             DragEnter += FormDragEnter;
             DragDrop += FormDragDrop;
+
+            // 本窗体独立于 MainForm，不参与 Lang.ApplyTree；订阅语言事件自行重刷全部文本
+            LanguageConfig.LanguageChanged += OnLanguageChanged;
+            Disposed += (s, e) => LanguageConfig.LanguageChanged -= OnLanguageChanged;
+        }
+
+        private void OnLanguageChanged(object sender, EventArgs e)
+        {
+            try { ApplyLanguage(); } catch { }
+        }
+
+        /// <summary>按当前语言重刷本窗体所有文本（含动态生成的槽位/结果文本）。</summary>
+        private void ApplyLanguage()
+        {
+            if (IsDisposed) return;
+            Text = LangText("PS2 → 3DS 存档转换", "PS2 → 3DS セーブ変換");
+            if (_lblCardTitle != null)
+                _lblCardTitle.Text = LangText("存档文件与输出设置（可直接拖入文件）", "セーブデータと出力設定（ドラッグ＆ドロップ対応）");
+            // 三个输入标签
+            string[] caps = {
+                LangText("PS2 主存档:", "PS2 メインセーブ:"),
+                LangText("PS2 系统存档:", "PS2 システムセーブ:"),
+                LangText("输出目录:", "出力フォルダ:")
+            };
+            for (int i = 0; i < _caps.Length && i < caps.Length; i++)
+                if (_caps[i] != null) _caps[i].Text = caps[i];
+            // 三个浏览按钮
+            string browse = LangText("浏览…", "参照…");
+            foreach (var b in _browses) if (b != null) b.Text = browse;
+            if (chkOutputMain != null) chkOutputMain.Text = LangText("输出游戏存档", "メインセーブを出力");
+            if (chkOutputSys != null) chkOutputSys.Text = LangText("输出系统存档", "システムセーブを出力");
+            if (btnConvert != null) btnConvert.Text = LangText("开始转换", "変換開始");
+            UpdateSlotLabel();
+            if (_rebuildResult != null && lblResult != null && !string.IsNullOrEmpty(lblResult.Text))
+                lblResult.Text = _rebuildResult();
+            Invalidate(true);
         }
 
         private string LangText(string cn, string jp)
@@ -444,6 +459,28 @@ namespace TOAHEX
                 }
 
                 lblResult.Text = sb.ToString();
+                // 记住数据以便切语言时按新语言重新生成结果文本
+                string slotCap = slotName;
+                int mainLen = main != null ? main.Length : 0;
+                uint mapIdVal = main != null ? BitConverter.ToUInt32(main, 0x528) : 0;
+                float px = main != null ? BitConverter.ToSingle(main, 0x530) : 0f;
+                float py = main != null ? BitConverter.ToSingle(main, 0x534) : 0f;
+                int sysLen = sys != null ? sys.Length : 0;
+                bool hasMain = main != null, hasSys = sys != null;
+                _rebuildResult = () =>
+                {
+                    var r = new StringBuilder(LangText("转换成功！\n", "変換成功！\n"));
+                    if (hasMain)
+                        r.AppendLine(string.Format(
+                            LangText("{0}\\{0}：{1} 字节，校验和通过（地图ID：{2}，X：{3:F2}，Y：{4:F2}）",
+                                     "{0}\\{0}：{1} バイト、チェックサムOK（マップID：{2}、X：{3:F2}、Y：{4:F2}）"),
+                            slotCap, mainLen, mapIdVal, px, py));
+                    if (hasSys)
+                        r.AppendLine(string.Format(
+                            LangText("TOASYS\\TOASYS：{0} 字节，校验和通过", "TOASYS\\TOASYS：{0} バイト、チェックサムOK"),
+                            sysLen));
+                    return r.ToString();
+                };
             }
             catch (Exception ex)
             {
