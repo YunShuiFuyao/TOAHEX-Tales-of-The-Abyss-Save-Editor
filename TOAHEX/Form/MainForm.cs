@@ -1504,9 +1504,8 @@ namespace TOAHEX
                 int marked = _saveData.MarkDiaryScriptVars();
 
                 MessageBox.Show(
-                    LangText(
-                        string.Format("日记已全开（114 条 + 变量标记 {0} 项），不影响剧情进度。", marked),
-                        string.Format("日記を全開放しました（114条＋変数マーク{0}件）。ストーリー進行には影響しません。", marked)),
+                    string.Format(LangText("日记已全开（114 条 + 变量标记 {0} 项），不影响剧情进度。",
+                        "日記を全開放しました（114条＋変数マーク{0}件）。ストーリー進行には影響しません。"), marked),
                     LangText("提示", "情報"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             catch (Exception ex)
@@ -1527,9 +1526,8 @@ namespace TOAHEX
                 int set = _saveData.UnlockAllMaps();
 
                 MessageBox.Show(
-                    LangText(
-                        string.Format("地图已全开（新增 {0}/56 个地名 flag，当前 {1}/56）。", set, _saveData.CountMapUnlockFlags()),
-                        string.Format("マップを全開放しました（新規{0}/56、現在{1}/56）。", set, _saveData.CountMapUnlockFlags())),
+                    string.Format(LangText("地图已全开（新增 {0}/56 个地名 flag，当前 {1}/56）。",
+                        "マップを全開放しました（新規{0}/56、現在{1}/56）。"), set, _saveData.CountMapUnlockFlags()),
                     LangText("提示", "情報"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             catch (Exception ex)
@@ -3228,6 +3226,7 @@ namespace TOAHEX
 
             RefreshAbilityStatus();
             RefreshSideDoneStatus();
+            try { LayoutStoryPage(); } catch { }   // 文本变化后重新适配顶部卡片高度/字号
         }
 
         /// <summary>缪能力真实存储（MYU 000~004 存档差分 + SB7 ICB415 脚本定案）：
@@ -3873,6 +3872,7 @@ namespace TOAHEX
                 btnSideJump.Enabled = false;
                 btnSideToggleComplete.Enabled = false;
                 lblSideTargetInfo.Text = "";
+                try { LayoutStoryPanes(); } catch { }
                 return;
             }
             _selectedSideEntry = _sideEntriesForCurrentPage[idx];
@@ -3888,6 +3888,7 @@ namespace TOAHEX
                 _selectedSideEntry.DisplayName, status, evtDesc, _selectedSideEntry.event_id, mapName, _selectedSideEntry.map_id,
                 _selectedSideEntry.x, _selectedSideEntry.y, _selectedSideEntry.z, _selectedSideEntry.angle,
                 string.Join(",", _selectedSideEntry.set_flags), string.Join(",", _selectedSideEntry.clear_flags));
+            try { LayoutStoryPanes(); } catch { }   // 详情文字行数随任务/语言变化，按实际高度重新分配
         }
 
         private void btnSideJump_Click(object sender, EventArgs e)

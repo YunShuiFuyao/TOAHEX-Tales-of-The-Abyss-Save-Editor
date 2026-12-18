@@ -278,6 +278,14 @@ namespace TOAHEX
             return TextRenderer.MeasureText(text, font, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
         }
 
+        /// <summary>按给定宽度折行后的文本高度（与 Label 默认 GDI 折行一致）。</summary>
+        public static int TextHeightWrapped(string text, Font font, int width)
+        {
+            if (string.IsNullOrEmpty(text) || font == null || width <= 0) return 0;
+            return TextRenderer.MeasureText(text, font, new Size(width, int.MaxValue),
+                TextFormatFlags.WordBreak | TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix).Height;
+        }
+
         public static int TextWidth(string text, Font font)
         {
             if (string.IsNullOrEmpty(text) || font == null) return 0;

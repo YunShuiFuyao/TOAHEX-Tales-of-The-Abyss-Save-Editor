@@ -39,6 +39,7 @@ namespace TOAHEX
         private UiSelect _stChapterSel, _stSidePageSel;
         private UiFieldPanel _stSearchField, _stSideSearchField;
         private Label _stChapterCap, _stSearchCap, _stBranchCap, _stSideSummaryCap, _stCustomCap;
+        private Panel _stSideInfoHost;
         private readonly Label[] _stCustomCaps = new Label[6];
         private readonly UiFieldPanel[] _stCustomFields = new UiFieldPanel[6];
         // Grade
@@ -525,9 +526,12 @@ namespace TOAHEX
             pane.Controls.Add(btnSideAllDone); pane.Controls.Add(btnSideAllReset); pane.Controls.Add(btnSideToggleComplete); pane.Controls.Add(btnSideJump);
 
             lstSideQuests.BackColor = Color.White; UiListSkin(lstSideQuests); pane.Controls.Add(lstSideQuests);
+            // 任务详情可能有多行（中/英/日行数不同），放入可自动滚动宿主，按文本实际高度自适应
+            _stSideInfoHost = new Panel { BackColor = Color.White, AutoScroll = true };
+            pane.Controls.Add(_stSideInfoHost);
             lblSideTargetInfo.AutoSize = false; lblSideTargetInfo.Font = Ui.Font(12f, false); lblSideTargetInfo.ForeColor = Ui.Hex("#3A4942");
             lblSideTargetInfo.BackColor = Color.White;
-            pane.Controls.Add(lblSideTargetInfo);
+            _stSideInfoHost.Controls.Add(lblSideTargetInfo);
             _stSideSummaryCap = RLabel(sumCn, 12f, true, Ui.Label, Color.White);
             pane.Controls.Add(_stSideSummaryCap);
             lstQuestSummary.BackColor = Color.White; UiListSkin(lstQuestSummary); pane.Controls.Add(lstQuestSummary);
@@ -629,9 +633,7 @@ namespace TOAHEX
             lstSideQuests.SetBounds(Ui.S(18), listTop, qW, listH2);
             int rx = Ui.S(18) + qW + Ui.S(18);
             int rw2 = PW - rx - Ui.S(18);
-            lblSideTargetInfo.SetBounds(rx, listTop, rw2, Ui.S(96));
-            _stSideSummaryCap.SetBounds(rx, listTop + Ui.S(104), rw2, Ui.S(18));
-            lstQuestSummary.SetBounds(rx, listTop + Ui.S(126), rw2, Math.Max(Ui.S(80), listH2 - Ui.S(126)));
+            LayoutSideInfo(rx, listTop, rw2, listH2);
 
             // ---- 自定义 ----
             int customCapW = Math.Max(Ui.S(180), Ui.TextWidth(_stCustomCap.Text ?? "", _stCustomCap.Font) + Ui.S(8));
@@ -673,6 +675,54 @@ namespace TOAHEX
             btnCustomJumpMapOnly.SetBounds(bx, btmY, wOnly, Ui.S(34));
             int hx = Ui.S(18) + colW2 * 2 + Ui.S(16);
             lblCustomHelp.SetBounds(hx, Ui.S(14), Math.Max(Ui.S(160), PW - hx - Ui.S(18)), PH - Ui.S(28));
+        }
+
+        /// <summary>剧情进度顶部卡片数值：关闭省略号、允许折行，并在可用高度内自动缩字以完整显示。</summary>
+        private void FitStoryCardValue(Label lbl, int width, int height)
+        {
+            if (lbl == null) return;
+            string text = lbl.Text ?? "";
+            float[] sizes = { 14f, 13.5f, 13f, 12.5f, 12f, 11.5f, 11f, 10.5f };
+            Font chosen = Ui.Font(sizes[sizes.Length - 1], true);
+            for (int i = 0; i < sizes.Length; i++)
+            {
+                var f = Ui.Font(sizes[i], true);
+                int wh = Ui.TextHeightWrapped(text, f, Math.Max(Ui.S(20), width));
+                if (wh <= height) { chosen = f; break; }
+            }
+            lbl.AutoEllipsis = false;
+            lbl.Font = chosen;
+            lbl.SetBounds(Ui.S(14), Ui.S(30), width, height);
+        }
+
+        /// <summary>支线任务详情区：按文本实际高度伸缩；超出可用高度时启用内部滚动条，不再裁掉末尾行。</summary>
+        private void LayoutSideInfo(int rx, int listTop, int rw2, int listH2)
+        {
+            if (_stSideInfoHost == null || lblSideTargetInfo == null) return;
+            int minHost = Ui.S(96);
+            int minSummary = Ui.S(18) + Ui.S(6) + Ui.S(76);
+            int maxHost = Math.Max(minHost, listH2 - minSummary);
+            string text = lblSideTargetInfo.Text ?? "";
+            int need = 0;
+            int contentW = rw2;
+            if (text.Length > 0)
+            {
+                need = Ui.TextHeightWrapped(text, lblSideTargetInfo.Font, Math.Max(Ui.S(60), rw2 - Ui.S(6))) + Ui.S(8);
+                if (need > maxHost)
+                {
+                    contentW = Math.Max(Ui.S(60), rw2 - Ui.S(18)); // 预留滚动条宽度
+                    need = Ui.TextHeightWrapped(text, lblSideTargetInfo.Font, Math.Max(Ui.S(40), contentW - Ui.S(4))) + Ui.S(8);
+                }
+            }
+            bool scroll = need > maxHost;
+            int hostH = scroll ? maxHost : Math.Max(minHost, need);
+            _stSideInfoHost.SetBounds(rx, listTop, rw2, hostH);
+            lblSideTargetInfo.SetBounds(0, 0, contentW, Math.Max(hostH, need));
+            _stSideInfoHost.AutoScrollMinSize = scroll ? new Size(0, need + Ui.S(2)) : Size.Empty;
+            int capY = listTop + hostH + Ui.S(8);
+            _stSideSummaryCap.SetBounds(rx, capY, rw2, Ui.S(18));
+            int sumY = capY + Ui.S(22);
+            lstQuestSummary.SetBounds(rx, sumY, rw2, Math.Max(Ui.S(56), listTop + listH2 - sumY));
         }
 
         // ============================================================
@@ -996,7 +1046,7 @@ namespace TOAHEX
         private void LayoutStoryPage()
         {
             int W = tabStoryJump.ClientSize.Width, H = tabStoryJump.ClientSize.Height;
-            if (W < 100) return;
+            if (W < 100 || _stInfoCard1 == null) return;
             int pad = Ui.S(14), gap = Ui.S(12);
             int topH = Ui.S(100);   // 1180：加「卢克发型」行后增高
             int cw3 = (W - pad * 2 - gap * 2) / 4;
@@ -1007,11 +1057,13 @@ namespace TOAHEX
             int abW = W - pad - x;
             _stAbilityCard.SetBounds(x, Ui.S(12), abW, topH);
             _stCap1.SetBounds(Ui.S(14), Ui.S(12), cw3 - Ui.S(28), Ui.S(15));
-            lblStoryCurrentEventVal.SetBounds(Ui.S(14), Ui.S(32), cw3 - Ui.S(28), Ui.S(36));
             _stCap2.SetBounds(Ui.S(14), Ui.S(12), cw3 - Ui.S(28), Ui.S(15));
-            lblStoryCurrentMapVal.SetBounds(Ui.S(14), Ui.S(32), cw3 - Ui.S(28), Ui.S(36));
             _stCap3.SetBounds(Ui.S(14), Ui.S(12), cw3 - Ui.S(28), Ui.S(15));
-            lblStoryCurrentChapterVal.SetBounds(Ui.S(14), Ui.S(32), cw3 - Ui.S(28), Ui.S(36));
+            // 事件/地图名较长时允许折成 2~3 行完整显示，并自动缩字适配卡片高度
+            int valH = Ui.S(56);
+            FitStoryCardValue(lblStoryCurrentEventVal, cw3 - Ui.S(28), valH);
+            FitStoryCardValue(lblStoryCurrentMapVal, cw3 - Ui.S(28), valH);
+            FitStoryCardValue(lblStoryCurrentChapterVal, cw3 - Ui.S(28), valH);
             _stAbilTitle.SetBounds(Ui.S(14), Ui.S(11), abW - Ui.S(28), Ui.S(16));
             for (int i = 0; i < 3; i++)
                 lblAbilityItems[i].SetBounds(Ui.S(14), Ui.S(30) + i * Ui.S(17), abW - Ui.S(28), Ui.S(16));
