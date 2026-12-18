@@ -432,14 +432,56 @@ namespace TOAHEX
 
         public static string Open(IWin32Window owner, string initialFile)
         {
-            using (var dlg = new UiFileDialog(false, Lang.T("打开存档文件", "セーブファイルを開く"), initialFile))
+            // 打开存档暂时回退为系统经典 OpenFileDialog
+            using (var dlg = new OpenFileDialog())
+            {
+                dlg.Title = Lang.T("打开存档文件", "セーブファイルを開く");
+                dlg.Filter = "TOA Save Files (*.TOA_*;*.TOASYS;*.bin;*.ps2;*.*)|*.TOA_*;*.TOASYS;*.bin;*.ps2;*.*|All Files (*.*)|*.*";
+                dlg.CheckFileExists = true;
+                dlg.Multiselect = false;
+                dlg.RestoreDirectory = false;
+                if (!string.IsNullOrEmpty(initialFile))
+                {
+                    try
+                    {
+                        if (Directory.Exists(initialFile)) dlg.InitialDirectory = initialFile;
+                        else
+                        {
+                            string dir = Path.GetDirectoryName(initialFile);
+                            if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir)) dlg.InitialDirectory = dir;
+                            string name = Path.GetFileName(initialFile);
+                            if (!string.IsNullOrEmpty(name)) dlg.FileName = name;
+                        }
+                    }
+                    catch { }
+                }
                 return dlg.ShowDialog(owner) == DialogResult.OK ? dlg.FileName : null;
+            }
         }
 
-        public static string SaveAs(IWin32Window owner, string initialFile)
+        public static string SaveAs(IWin32Window owner, string initialFile, string title = null)
         {
-            using (var dlg = new UiFileDialog(true, Lang.T("另存为", "名前を付けて保存"), initialFile))
+            // 另存为 / 新建初始存档统一回退为系统经典 SaveFileDialog
+            using (var dlg = new SaveFileDialog())
+            {
+                dlg.Title = string.IsNullOrEmpty(title) ? Lang.T("另存为", "名前を付けて保存") : title;
+                dlg.Filter = "TOA Save Files (*.TOA_*;*.TOASYS;*.bin;*.ps2)|*.TOA_*;*.TOASYS;*.bin;*.ps2|All Files (*.*)|*.*";
+                dlg.OverwritePrompt = true;
+                dlg.AddExtension = false;
+                dlg.RestoreDirectory = false;
+                if (!string.IsNullOrEmpty(initialFile))
+                {
+                    try
+                    {
+                        string dir = Path.GetDirectoryName(initialFile);
+                        if (!string.IsNullOrEmpty(dir) && Directory.Exists(dir)) dlg.InitialDirectory = dir;
+                        string name = Path.GetFileName(initialFile);
+                        if (!string.IsNullOrEmpty(name)) dlg.FileName = name;
+                    }
+                    catch { }
+                }
                 return dlg.ShowDialog(owner) == DialogResult.OK ? dlg.FileName : null;
+            }
         }
     }
 }

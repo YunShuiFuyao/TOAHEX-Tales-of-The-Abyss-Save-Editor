@@ -74,7 +74,7 @@ namespace TOAHEX
                 d[116] = new KyouritsufuData(116, "シルシード", "急板");
                 d[117] = new KyouritsufuData(117, "パルラント", "宣叙");
                 d[118] = new KyouritsufuData(118, "ラルガメンテ", "宽广");
-                d[119] = new KyouritsufuData(119, "ルナティート", "疯狂");
+                d[119] = new KyouritsufuData(119, "ルナティート", "狂喜");
                 d[120] = new KyouritsufuData(120, "グランディオーツ", "磅礴");
                 d[121] = new KyouritsufuData(121, "トゥッティ", "齐奏");
                 return d;

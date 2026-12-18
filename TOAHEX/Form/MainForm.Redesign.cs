@@ -169,7 +169,14 @@ namespace TOAHEX
             tabControl.DrawItem += (s, e) => { };
             tabControl.Dock = DockStyle.None;
             _pageHost.Controls.Add(tabControl);
-            _pageHost.Resize += (s, e) => LayoutPageHost();
+            try
+            {
+                typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                    .SetValue(_pageHost, true, null);
+                typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
+                    .SetValue(_topBar, true, null);
+            }
+            catch { }
             try
             {
                 typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)
@@ -184,13 +191,11 @@ namespace TOAHEX
                     && tabControl.TabPages[newIdx] != tabGlobal)
                     CommitGlobalNumberEdit();
                 int count = tabControl.TabPages.Count;
-                bool animate = _uiReady && this.Visible && _lastTabIdx >= 0 && _lastTabIdx != newIdx && _lastTabCount == count && newIdx >= 0;
-                int dir = newIdx > _lastTabIdx ? 1 : -1;
                 _lastTabIdx = newIdx; _lastTabCount = count;
                 LayoutCurrentPage();
                 _navStrip.RefreshView();
                 if (_topBar != null) _topBar.Invalidate();
-                if (animate) PlayPageJelly(dir);
+                // 页面切换动效已关闭：切到其他标签页时直接落定，不再整页摇晃
             };
             tabControl.EnabledChanged += (s, e) => { if (_navStrip != null) _navStrip.RefreshView(); UpdateTopBarButtonsEnabled(); };
 
@@ -290,7 +295,7 @@ namespace TOAHEX
                             UiLog("TOUR roster click " + i + " lv=" + numLevel.Value + " hp=" + numHP.Value);
                         }
                         InvokeClick(_cCards[0]);
-                        for (int s = 0; s < 5; s++) { _cSubTabs.SelectedIndex = s; UiLog("TOUR char sub " + s + " paneVis=" + string.Join(",", _cPanes.Select(p => p.Visible ? "1" : "0").ToArray())); PopupsOnPage(tabCharacter); }
+                        for (int s = 0; s < charInnerTab.TabPages.Count; s++) { _cSubTabs.SelectedIndex = s; UiLog("TOUR char sub " + s + " paneVis=" + string.Join(",", _cPanes.Select(p => p.Visible ? "1" : "0").ToArray())); PopupsOnPage(tabCharacter); }
                         _cSubTabs.SelectedIndex = 0;
                         for (int m = 0; m < 2; m++) { _cLeftTabs.SelectedIndex = m; UiLog("TOUR left tab " + m); }
                         _cLeftTabs.SelectedIndex = 0;
@@ -566,8 +571,6 @@ namespace TOAHEX
             _tbTools.Click += (s, e) => ShowToolsMenu();
             _tbLang = MakeTopButton(LanguageConfig.DisplayName(LanguageConfig.Current), UiButtonKind.Ghost, "chev");
             _tbLang.Click += (s, e) => ShowLanguageMenu();
-
-            _topBar.Resize += (s, e) => LayoutTopBar();
         }
 
         private UiButton MakeTopButton(string text, UiButtonKind kind, string trailingIcon)
@@ -624,15 +627,259 @@ namespace TOAHEX
         }
 
         // ---------------- 外壳布局 ----------------
+        private bool _shellLayoutBusy;
+        private readonly HashSet<Control> _doubleBufferedPages = new HashSet<Control>();
+        private Rectangle _preMaxBounds;
+        private int _winAnimSeq;
+
+        private void EnableDoubleBuffer(Control c)
+        {
+            if (c == null || _doubleBufferedPages.Contains(c)) return;
+            _doubleBufferedPages.Add(c);
+            try
+            {
+                var p = typeof(Control).GetProperty("DoubleBuffered", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+                if (p != null) p.SetValue(c, true, null);
+            }
+            catch { }
+        }
+
         private void LayoutShell()
         {
-            LayoutTopBar();
-            LayoutPageHost();
-            if (_dropOverlay != null && _dropOverlay.Visible)
+            if (_shellLayoutBusy || _winAnimating) return;
+            _shellLayoutBusy = true;
+            try
             {
-                _dropOverlay.Bounds = ClientRectangle;
-                _dropOverlay.BringToFront();
+                SuspendLayout();
+                if (_topBar != null) _topBar.SuspendLayout();
+                if (_pageHost != null) _pageHost.SuspendLayout();
+                LayoutTopBar();
+                LayoutPageHost();
+                if (_dropOverlay != null && _dropOverlay.Visible)
+                {
+                    _dropOverlay.Bounds = ClientRectangle;
+                    _dropOverlay.BringToFront();
+                }
             }
+            finally
+            {
+                if (_pageHost != null) _pageHost.ResumeLayout(false);
+                if (_topBar != null) _topBar.ResumeLayout(false);
+                ResumeLayout(false);
+                _shellLayoutBusy = false;
+            }
+        }
+
+        // ---------------- 窗口最大化/还原过渡动画 ----------------
+        private const int WM_SYSCOMMAND = 0x0112;
+        private const int WM_ENTERSIZEMOVE = 0x0231;
+        private const int SC_MAXIMIZE = 0xF030;
+        private const int SC_RESTORE = 0xF120;
+        private PictureBox _animSnap;
+
+        protected override void WndProc(ref Message m)
+        {
+            if (m.Msg == WM_SYSCOMMAND)
+            {
+                int cmd = m.WParam.ToInt32() & 0xFFF0;
+                if (cmd == SC_MAXIMIZE && WindowState == FormWindowState.Normal)
+                {
+                    if (TryAnimateWindowScale(true)) return;
+                }
+                else if (cmd == SC_RESTORE && WindowState == FormWindowState.Maximized)
+                {
+                    if (TryAnimateWindowScale(false)) return;
+                }
+                else
+                {
+                    CancelWindowAnim(); // 其他系统命令：取消进行中的动画
+                    if (cmd == SC_RESTORE) _preMaxBounds = Rectangle.Empty;
+                }
+            }
+            else if (m.Msg == WM_ENTERSIZEMOVE)
+            {
+                CancelWindowAnim();
+                if (WindowState == FormWindowState.Normal) _preMaxBounds = Rectangle.Empty;
+            }
+            base.WndProc(ref m);
+        }
+
+        private bool _winAnimating;
+
+        private void CancelWindowAnim()
+        {
+            if (!_winAnimating) { _winAnimSeq++; return; }
+            _winAnimSeq++;
+            _winAnimating = false;
+            if (_animSnap != null)
+            {
+                _animSnap.Visible = false;
+                var old = _animSnap.Image;
+                _animSnap.Image = null;
+                try { if (old != null) old.Dispose(); } catch { }
+            }
+            LayoutShell();
+        }
+
+        [System.Runtime.InteropServices.DllImport("user32.dll")]
+        private static extern bool PrintWindow(IntPtr hwnd, IntPtr hdcBlt, uint nFlags);
+
+        /// <summary>抓取当前客户区画面作为缩放动画期间的轻量快照（拉伸显示无需逐帧重排控件）。</summary>
+        private Bitmap CaptureClientSnapshot()
+        {
+            Control target = _pageHost ?? (Control)this;
+            int w = Math.Max(1, target.ClientSize.Width), h = Math.Max(1, target.ClientSize.Height);
+            // 优先 PrintWindow：不受窗口被遮挡/部分移出屏幕影响，且能拿到完整真实控件绘制
+            try
+            {
+                if (IsHandleCreated)
+                {
+                    Rectangle wr = Bounds;
+                    int fw = Math.Max(1, wr.Width), fh = Math.Max(1, wr.Height);
+                    using (var full = new Bitmap(fw, fh))
+                    {
+                        bool ok;
+                        using (var g = Graphics.FromImage(full))
+                        {
+                            IntPtr hdc = g.GetHdc();
+                            try { ok = PrintWindow(Handle, hdc, 2); }
+                            finally { g.ReleaseHdc(hdc); }
+                            if (!ok)
+                            {
+                                hdc = g.GetHdc();
+                                try { ok = PrintWindow(Handle, hdc, 0); }
+                                finally { g.ReleaseHdc(hdc); }
+                            }
+                        }
+                        if (ok)
+                        {
+                            Point sp = target.PointToScreen(Point.Empty);
+                            int ox = Math.Max(0, Math.Min(fw - 1, sp.X - wr.X));
+                            int oy = Math.Max(0, Math.Min(fh - 1, sp.Y - wr.Y));
+                            var bmp = new Bitmap(w, h);
+                            using (var g2 = Graphics.FromImage(bmp))
+                                g2.DrawImage(full, new Rectangle(0, 0, w, h), new Rectangle(ox, oy, w, h), GraphicsUnit.Pixel);
+                            return bmp;
+                        }
+                    }
+                }
+            }
+            catch { }
+            try
+            {
+                var bmp = new Bitmap(w, h);
+                using (var g = Graphics.FromImage(bmp))
+                {
+                    Point sp = target.PointToScreen(Point.Empty);
+                    g.CopyFromScreen(sp.X, sp.Y, 0, 0, new Size(w, h), CopyPixelOperation.SourceCopy);
+                }
+                return bmp;
+            }
+            catch { }
+            return new Bitmap(w, h);
+        }
+
+        /// <summary>最大化/还原过渡：动画期间用整窗快照随窗口拉伸（60fps 无卡顿），结束后一次性重排并显示真实界面。</summary>
+        private bool TryAnimateWindowScale(bool toMaximize)
+        {
+            if (!IsHandleCreated || !Visible || WindowState == FormWindowState.Minimized) return false;
+            if (!SystemInformation.UserInteractive || !UiAnim.Enabled) return false;
+            Rectangle from = Bounds;
+            Rectangle to;
+            if (toMaximize)
+            {
+                var wa = Screen.FromHandle(Handle).WorkingArea;
+                to = wa;
+            }
+            else
+            {
+                to = (_preMaxBounds.Width > 0 && _preMaxBounds.Height > 0) ? _preMaxBounds : RestoreBounds;
+                if (to.Width <= 0 || to.Height <= 0) return false;
+            }
+            if (from == to) return false;
+
+            // 先抓当前画面并盖上轻量快照，动画期间不再逐帧重排页面控件
+            _winAnimating = true;
+            try
+            {
+                if (_animSnap == null)
+                {
+                    _animSnap = new PictureBox
+                    {
+                        Dock = DockStyle.Fill,
+                        SizeMode = PictureBoxSizeMode.StretchImage,
+                        BackColor = Ui.Paper,
+                        TabStop = false,
+                        Enabled = false
+                    };
+                    (_pageHost ?? (Control)this).Controls.Add(_animSnap);
+                }
+                _animSnap.Image = CaptureClientSnapshot();
+                _animSnap.Bounds = ClientRectangle;
+                _animSnap.Visible = true;
+                _animSnap.BringToFront();
+                // 快照只在动画期间显示，结束时释放
+            }
+            catch { }
+            if (!toMaximize)
+            {
+                // 先从最大化切回 Normal 并把窗口放回当前满屏位置，再从该位置平滑收缩，避免起始跳变
+                try { WindowState = FormWindowState.Normal; Bounds = from; } catch { _winAnimating = false; return false; }
+            }
+
+            int seq = ++_winAnimSeq;
+            Rectangle savedNormal = toMaximize ? from : to;
+            bool finished = false;
+            UiAnim.Run(200, prog =>
+            {
+                if (seq != _winAnimSeq || IsDisposed || !IsHandleCreated) return;
+                float k = UiAnim.EaseOutCubic((float)prog);
+                int x = from.X + (int)Math.Round((to.X - from.X) * k);
+                int y = from.Y + (int)Math.Round((to.Y - from.Y) * k);
+                int w = from.Width + (int)Math.Round((to.Width - from.Width) * k);
+                int h = from.Height + (int)Math.Round((to.Height - from.Height) * k);
+                if (w < MinimumSize.Width) w = MinimumSize.Width;
+                if (h < MinimumSize.Height) h = MinimumSize.Height;
+                try
+                {
+                    SetBounds(x, y, w, h);
+                    // 顶栏控件随宽度逐帧归位（开销很小），页面区由快照拉伸覆盖
+                    LayoutTopBar();
+                    if (_animSnap != null && _animSnap.Visible) _animSnap.Refresh();
+                }
+                catch { }
+                if (prog >= 1.0 && !finished)
+                {
+                    finished = true;
+                    try
+                    {
+                        if (toMaximize)
+                        {
+                            _preMaxBounds = savedNormal;
+                            WindowState = FormWindowState.Maximized;
+                        }
+                        else
+                        {
+                            WindowState = FormWindowState.Normal;
+                            Bounds = to;
+                            _preMaxBounds = Rectangle.Empty;
+                        }
+                    }
+                    catch { }
+                    // 动画结束：撤掉快照并一次性重排真实界面
+                    _winAnimating = false;
+                    if (_animSnap != null)
+                    {
+                        _animSnap.Visible = false;
+                        var old = _animSnap.Image;
+                        _animSnap.Image = null;
+                        try { if (old != null) old.Dispose(); } catch { }
+                    }
+                    LayoutShell();
+                    try { Invalidate(); } catch { }
+                }
+            });
+            return true;
         }
 
         private void LayoutTopBar()
@@ -736,22 +983,29 @@ namespace TOAHEX
             catch { }
         }
 
+        private bool _tabMarginsCached;
+        private int _tabOffX, _tabOffY, _tabRightMargin, _tabBottomMargin;
+
         private void LayoutPageHost()
         {
             if (_pageHost == null || tabControl == null) return;
             int w = _pageHost.ClientSize.Width, h = _pageHost.ClientSize.Height;
-            UiLog("LayoutPageHost host=" + w + "x" + h + " handle=" + tabControl.IsHandleCreated + " pageHostBounds=" + _pageHost.Bounds);
             if (w <= 0 || h <= 0) return;
-            tabControl.SetBounds(0, 0, w, h);
-            if (!tabControl.IsHandleCreated) return;
-            var dr = tabControl.DisplayRectangle;
-            UiLog("  dr=" + dr + " tabBounds(before)=" + tabControl.Bounds);
-            int offX = dr.X, offY = dr.Y;
-            int rightMargin = tabControl.Width - dr.Right;
-            int bottomMargin = tabControl.Height - dr.Bottom;
-            _tabBaseBounds = new Rectangle(-offX, -offY, w + offX + Math.Max(0, rightMargin), h + offY + Math.Max(0, bottomMargin));
+            if (!tabControl.IsHandleCreated) { tabControl.SetBounds(0, 0, w, h); return; }
+            // 隐藏表头后 DisplayRectangle 的偏移/边距只与样式有关，首帧量一次后缓存，
+            // 后续缩放直接一次 SetBounds 定位，省去每次缩放多出的一次整 TabControl 重排（~20ms）。
+            if (!_tabMarginsCached)
+            {
+                tabControl.SetBounds(0, 0, w, h);
+                var dr = tabControl.DisplayRectangle;
+                _tabOffX = dr.X; _tabOffY = dr.Y;
+                _tabRightMargin = Math.Max(0, tabControl.Width - dr.Right);
+                _tabBottomMargin = Math.Max(0, tabControl.Height - dr.Bottom);
+                _tabMarginsCached = true;
+            }
+            _tabBaseBounds = new Rectangle(-_tabOffX, -_tabOffY, w + _tabOffX + _tabRightMargin, h + _tabOffY + _tabBottomMargin);
             _fxSeq++; // 取消进行中的页面滑动，直接落到新尺寸
-            tabControl.Bounds = _tabBaseBounds;
+            if (tabControl.Bounds != _tabBaseBounds) tabControl.Bounds = _tabBaseBounds;
             LayoutCurrentPage();
         }
 
@@ -761,9 +1015,16 @@ namespace TOAHEX
             try
             {
                 var page = tabControl.SelectedTab;
-                if (page == tabGlobal) LayoutGlobalPage();
-                else if (page == tabCharacter) LayoutCharacterPage();
-                else LayoutLegacyPage(page);
+                if (page == null) return;
+                EnableDoubleBuffer(page);
+                page.SuspendLayout();
+                try
+                {
+                    if (page == tabGlobal) LayoutGlobalPage();
+                    else if (page == tabCharacter) LayoutCharacterPage();
+                    else LayoutLegacyPage(page);
+                }
+                finally { page.ResumeLayout(false); }
             }
             catch (Exception ex) { UiLog("LayoutCurrentPage error: " + ex); }
         }
@@ -1073,7 +1334,7 @@ namespace TOAHEX
             string[][] tileDefs =
             {
                 new[] { "金币（Gald）", "ガルド" },
-                new[] { "游戏时间（帧）", "ゲーム時間（フレーム）" },
+                new[] { "游戏时间（帧）", "プレイ時間" },
                 new[] { "遇敌次数", "エンカウント数" },
                 new[] { "命中次数", "ヒット数" },
                 new[] { "Grade", "Grade" },
@@ -1241,7 +1502,16 @@ namespace TOAHEX
                 Ui.DrawText(g, "★", Ui.Font(compact ? 8.4f : 10f, true), Ui.Gold, new RectangleF(tx, nameY, Ui.SF(10), Ui.SF(15)), Ui.LeftMid);
                 ntx += Ui.SF(compact ? 8 : 11);
             }
-            Ui.DrawTextEllipsis(g, name, Ui.Font(compact ? 9.7f : 11.5f, true), Ui.Ink, new RectangleF(ntx, nameY, r.Width - ntx - Ui.SF(2), Ui.SF(16)), Ui.LeftMid);
+            // 窄槽位下角色名按可用宽度自动缩字（日文片假名较长也不再截成「ル…」）
+            float nameW = Math.Max(Ui.SF(12), r.Width - ntx - Ui.SF(2));
+            float namePx = compact ? 9.7f : 11.5f;
+            var nameFont = Ui.Font(namePx, true);
+            while (namePx > 7.8f && Ui.TextWidth(name, nameFont) > nameW)
+            {
+                namePx -= 0.4f;
+                nameFont = Ui.Font(namePx, true);
+            }
+            Ui.DrawTextEllipsis(g, name, nameFont, Ui.Ink, new RectangleF(ntx, nameY, nameW, Ui.SF(16)), Ui.LeftMid);
         }
 
         private void PaintSlotPopupItem(Graphics g, RectangleF r, int idx, string text, bool hov, bool isSel)
@@ -1371,15 +1641,14 @@ namespace TOAHEX
             int bodyTop = Ui.S(88) + Ui.S(10);
             int bodyBottom = footTop - Ui.S(8);
             int availForBody = bodyBottom - bodyTop;
-            int gapSec = Ui.S(18) + Ui.S(6);
-            int togStep = Ui.S(35);
-            int noteWanted = Ui.S(44);
-            int secTotal = gapSec + Ui.S(8) + gapSec + Ui.S(2);
-            int fixedPart = secTotal + 3 * togStep + Ui.S(8) + noteWanted;
-            int kvH = (int)Math.Floor((availForBody - fixedPart) / 9.0);
-            kvH = Math.Max(Ui.S(24), Math.Min(Ui.S(33), kvH));
-            int noteH = availForBody - (secTotal + 9 * kvH + 3 * togStep + Ui.S(8));
-            noteH = Math.Max(Ui.S(32), Math.Min(Ui.S(52), noteH));
+            int gapAfterKv = Ui.S(8);
+            int togStep = availForBody < Ui.S(430) ? Ui.S(30) : Ui.S(35);
+            int noteMin = Ui.S(30), noteMax = Ui.S(46);
+            // 依次：存档信息标题(18+6) + 9 行 kv + 间隔 8 + 功能解锁标题(18+2) + 3 行开关 + 说明间隔 6 + 说明条
+            int baseUsed = (Ui.S(18) + Ui.S(6)) + gapAfterKv + (Ui.S(18) + Ui.S(2)) + 3 * togStep + Ui.S(6) + noteMin;
+            int kvH = Math.Max(Ui.S(22), Math.Min(Ui.S(33), (availForBody - baseUsed) / 9));
+            int usedBody = (Ui.S(18) + Ui.S(6)) + 9 * kvH + gapAfterKv + (Ui.S(18) + Ui.S(2)) + 3 * togStep + Ui.S(6);
+            int noteH = Math.Min(noteMax, Math.Max(noteMin, availForBody - usedBody));
 
             int y = bodyTop;
             _gSecInfo.SetBounds(ix, y, Ui.S(120), Ui.S(18));
@@ -1412,9 +1681,8 @@ namespace TOAHEX
             _gBtnDiscard.SetBounds(leftW - Ui.S(18) - saveW - Ui.S(7) - discW, btnY, discW, Ui.S(34));
             int footHintW = Math.Max(Ui.S(70), _gBtnDiscard.Left - Ui.S(10) - ix);
             _gFootHint.SetBounds(ix, footTop + Ui.S(10), footHintW, Ui.S(36));
-            // 说明条贴底（不压功能解锁）
-            int noteBottom = footTop - Ui.S(8);
-            _gNoteLeft.SetBounds(ix, noteBottom - noteH, iw, noteH);
+            // 说明条紧跟在功能解锁下方，按剩余高度自适应（不再与开关重叠）
+            _gNoteLeft.SetBounds(ix, y + Ui.S(6), iw, noteH);
             _gNoteLeft.Visible = true;
 
             // 右列
@@ -1434,7 +1702,9 @@ namespace TOAHEX
             // 可编辑数据卡
             int px = Ui.S(16);
             _gEditTitle.SetBounds(px, Ui.S(13), Ui.S(160), Ui.S(18));
-            _gEditHint.SetBounds(rw - Ui.S(16) - Ui.S(300), Ui.S(13), Ui.S(300), Ui.S(18));
+            int editTitleW = Math.Max(Ui.S(80), Ui.TextWidth(_gEditTitle.Text ?? "", _gEditTitle.Font) + Ui.S(12));
+            int editHintW = FitRightHint(_gEditHint, rw - Ui.S(16) - (px + editTitleW + Ui.S(10)), Ui.S(300));
+            _gEditHint.SetBounds(rw - Ui.S(16) - editHintW, Ui.S(13), editHintW, Ui.S(18));
             _gLineEdit.SetBounds(px + Ui.S(96), Ui.S(22), rw - px - Ui.S(16) - Ui.S(96), 1);
             int tw = (rw - Ui.S(32) - Ui.S(27)) / 4;
             for (int i = 0; i < _gTiles.Count; i++)
@@ -1466,8 +1736,10 @@ namespace TOAHEX
 
             // 快捷修改卡
             _gQuickTitle.SetBounds(px, Ui.S(13), Ui.S(120), Ui.S(18));
-            _gQuickHint.SetBounds(rw - Ui.S(16) - Ui.S(300), Ui.S(13), Ui.S(300), Ui.S(18));
-            _gLineQuick.SetBounds(px + Ui.S(74), Ui.S(22), rw - px - Ui.S(16) - Ui.S(74) - Ui.S(304), 1);
+            int quickTitleW = Math.Max(Ui.S(80), Ui.TextWidth(_gQuickTitle.Text ?? "", _gQuickTitle.Font) + Ui.S(12));
+            int quickHintW = FitRightHint(_gQuickHint, rw - Ui.S(16) - (px + quickTitleW + Ui.S(10)), Ui.S(300));
+            _gQuickHint.SetBounds(rw - Ui.S(16) - quickHintW, Ui.S(13), quickHintW, Ui.S(18));
+            _gLineQuick.SetBounds(px + Ui.S(74), Ui.S(22), rw - px - Ui.S(16) - Ui.S(74) - (quickHintW + Ui.S(4)), 1);
             int gx = px, gy = Ui.S(44);
             int gw = rw - Ui.S(32), gh = _gQuickCard.Height - gy - Ui.S(14);
             int cellW = (gw - Ui.S(16)) / 3;
@@ -1478,6 +1750,24 @@ namespace TOAHEX
                 _gQuickBtns[i].SetBounds(gx + col * (cellW + Ui.S(8)), gy + row * (cellH + Ui.S(8)), cellW, cellH);
             }
             _gNoteLeft.Visible = true;
+        }
+
+        /// <summary>右对齐提示文字：按文本宽度自适应；空间不足时逐级缩小字号，返回可用宽度。</summary>
+        private int FitRightHint(Label lbl, int availW, int minW)
+        {
+            if (lbl == null) return Math.Max(Ui.S(60), Math.Max(minW, availW));
+            string t = lbl.Text ?? "";
+            float px = 11f;
+            lbl.Font = Ui.Font(px, false);
+            int tw = Ui.TextWidth(t, lbl.Font) + Ui.S(6);
+            while (tw > availW && px > 8.5f)
+            {
+                px -= 0.5f;
+                lbl.Font = Ui.Font(px, false);
+                tw = Ui.TextWidth(t, lbl.Font) + Ui.S(6);
+            }
+            int w = Math.Min(Math.Max(minW, tw), Math.Max(Ui.S(60), availW));
+            return w;
         }
 
         /// <summary>刷新左卡抬头（领队头像/姓名/标签）与 9 行 kv、章节/事件。</summary>

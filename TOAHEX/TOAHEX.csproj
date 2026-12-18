@@ -101,6 +101,10 @@
     <EmbeddedResource Include="Icon\pen.png" />
     <EmbeddedResource Include="Icon\brand_logo.png" />
     <EmbeddedResource Include="Icon\cook_icons.png" />
+    <EmbeddedResource Include="Icon\radar_ring_0.png" />
+    <EmbeddedResource Include="Icon\radar_ring_1.png" />
+    <EmbeddedResource Include="Icon\radar_ring_2.png" />
+    <EmbeddedResource Include="Icon\radar_ring_3.png" />
     <EmbeddedResource Include="Icon\File.ico" />
   </ItemGroup>
   <ItemGroup>

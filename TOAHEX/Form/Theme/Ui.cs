@@ -167,6 +167,7 @@ namespace TOAHEX
         public static void ResetFontCache()
         {
             _fonts.Clear();
+            _textWidthCache.Clear();
         }
 
         /// <summary>在创建任何控件之前按屏幕 DPI 初始化缩放（96DPI=1.0）。</summary>
@@ -269,13 +270,26 @@ namespace TOAHEX
             TextRenderer.DrawText(g, text, font, Rectangle.Round(rect), color, flags | TextFormatFlags.EndEllipsis | TextFormatFlags.NoPrefix);
         }
 
+        private static readonly Dictionary<string, int> _textWidthCache = new Dictionary<string, int>(StringComparer.Ordinal);
+
         public static Size Measure(string text, Font font)
         {
             if (string.IsNullOrEmpty(text)) return Size.Empty;
             return TextRenderer.MeasureText(text, font, new Size(int.MaxValue, int.MaxValue), TextFormatFlags.NoPadding | TextFormatFlags.NoPrefix);
         }
 
-        public static int TextWidth(string text, Font font) { return Measure(text, font).Width; }
+        public static int TextWidth(string text, Font font)
+        {
+            if (string.IsNullOrEmpty(text) || font == null) return 0;
+            // 布局（尤其窗口缩放/最大化动画逐帧重排）会反复测同一文本，缓存宽度显著加快重排
+            string key = font.GetHashCode().ToString("X8") + ":" + text;
+            int w;
+            if (_textWidthCache.TryGetValue(key, out w)) return w;
+            w = Measure(text, font).Width;
+            if (_textWidthCache.Count > 4096) _textWidthCache.Clear();
+            _textWidthCache[key] = w;
+            return w;
+        }
 
         // ---------- 常用复合绘制 ----------
         /// <summary>圆角 chip；返回占用宽度。</summary>

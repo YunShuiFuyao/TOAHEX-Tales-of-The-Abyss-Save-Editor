@@ -279,6 +279,13 @@ namespace TOAHEX
         public const int CHAR_CCORE_FATK_BONUS = 0x98;
         public const int CHAR_CCORE_FDEF_BONUS = 0x9A;
         public const int CHAR_CCORE_AGI_BONUS = 0x9E;
+        // 角色块 0x98 起实际布局（已用游戏状态界面核对）：
+        // 0x98=物攻加成, 0x9A=谱攻加成, 0x9C=物防加成, 0x9E=谱防加成, 0xA0=成长点数, 0xA2=敏捷加成
+        public const int CHAR_STAT_BONUS_PATK = 0x98;
+        public const int CHAR_STAT_BONUS_FATK = 0x9A;
+        public const int CHAR_STAT_BONUS_PDEF = 0x9C;
+        public const int CHAR_STAT_BONUS_FDEF = 0x9E;
+        public const int CHAR_STAT_BONUS_AGI = 0xA2;
         public const int CHAR_GROWTH_POINTS = 0xA0;
         // FS 谱石进度：每条 12B = [0]=装备色 u8、[+4..+11]=4 色进度 u16（0..100）。
         // 数组从 0x140 起，每 arte 一条；arte 数由 ArteDatabase 给出（≤24）。

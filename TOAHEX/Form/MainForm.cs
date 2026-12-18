@@ -373,6 +373,18 @@ namespace TOAHEX
                 tc.Start();
             }
 
+            // 自检：打开角色页属性雷达视图
+            if (Environment.GetEnvironmentVariable("TOAHEX_DIALOG") == "radar")
+            {
+                var tr = new System.Windows.Forms.Timer { Interval = 1300 };
+                tr.Tick += (s3, e3) =>
+                {
+                    tr.Stop();
+                    try { ShowRadarView(true); } catch { }
+                };
+                tr.Start();
+            }
+
             // 运行时切换语言自检（验证 ApplyTree + 动态列表重建）
             string switchTo = Environment.GetEnvironmentVariable("TOAHEX_SWITCH");
             if (!string.IsNullOrEmpty(switchTo))
@@ -941,7 +953,8 @@ namespace TOAHEX
 
                 // DEBUG 自检：指定目标路径时跳过另存为对话框，便于自动化验证写入
                 string target = Environment.GetEnvironmentVariable("TOAHEX_NEWINITIAL_TARGET");
-                if (string.IsNullOrEmpty(target)) target = UiFileDialog.SaveAs(this, suggested);
+                if (string.IsNullOrEmpty(target))
+                    target = UiFileDialog.SaveAs(this, suggested, LangText("新建初始存档（3DS 格式）", "初期セーブを新規作成（3DS 形式）"));
                 if (string.IsNullOrEmpty(target)) return;
 
                 byte[] bytes = Ps2To3dsConverter.LoadEmbeddedTemplate();
@@ -949,7 +962,7 @@ namespace TOAHEX
 
                 LoadSaveFile(target);
                 UiMessageBox.Show(this,
-                    string.Format(LangText("已新建初始存档：\n{0}\n（{1:N0} 字节）", "初期セーブを作成しました：\n{0}\n（{1:N0} バイト）"),
+                    string.Format(LangText("已新建初始存档（3DS 格式）：\n{0}\n（{1:N0} 字节）", "初期セーブを作成しました（3DS 形式）：\n{0}\n（{1:N0} バイト）"),
                         target, bytes.Length),
                     LangText("提示", "情報"), MessageBoxIcon.Information);
             }
@@ -2018,10 +2031,12 @@ namespace TOAHEX
                     }
                     else
                     {
+                        lblArteUsage[i].Text = "";
                         lblArteUsage[i].Visible = false;
                         numArteUsage[i].Visible = false;
                     }
                 }
+                try { FitArteUsageLabels(); } catch { }
 
                 try
                 {

@@ -143,7 +143,7 @@ namespace TOAHEX
 
             this.menuToolsNewInitial.Name = "menuToolsNewInitial";
             this.menuToolsNewInitial.Size = new Size(220, 22);
-            this.menuToolsNewInitial.Text = LangText("新建初始存档…", "初期セーブを新規作成…");
+            this.menuToolsNewInitial.Text = LangText("新建初始存档（3DS）…", "初期セーブを新規作成（3DS）…");
             this.menuToolsNewInitial.Click += new System.EventHandler(this.menuToolsNewInitial_Click);
 
             this.menuToolsBackupSave.Name = "menuToolsBackupSave";
@@ -996,7 +996,7 @@ namespace TOAHEX
             this.cmbFSCharSelect.SelectedIndexChanged += new System.EventHandler(this.cmbFSCharSelect_SelectedIndexChanged);
             this.tabFSChamber.Controls.Add(this.cmbFSCharSelect);
 
-            this.dgvFSChamber = new DataGridView();
+            this.dgvFSChamber = new UiDataGridView();
             this.dgvFSChamber.Location = new Point(8, 36);
             this.dgvFSChamber.Size = new Size(745, 380);
             this.dgvFSChamber.AllowUserToAddRows = false;
@@ -1405,7 +1405,7 @@ namespace TOAHEX
             this.txtItemSearch.TextChanged += new System.EventHandler(this.txtItemSearch_TextChanged);
             this.tabItems.Controls.Add(this.txtItemSearch);
 
-            this.dgvItems = new DataGridView();
+            this.dgvItems = new UiDataGridView();
             this.dgvItems.Location = new Point(12, 50);
             this.dgvItems.Size = new Size(740, 435);
             this.dgvItems.Anchor = AnchorStyles.Top | AnchorStyles.Bottom | AnchorStyles.Left | AnchorStyles.Right;

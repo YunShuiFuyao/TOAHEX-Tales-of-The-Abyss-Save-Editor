@@ -242,6 +242,18 @@ namespace TOAHEX
             Ui.DrawRound(g, fr, Ui.SF(Kind == UiButtonKind.TileAction ? 11 : 7), fc, 2f);
         }
 
+        /// <summary>快捷磁贴：文本超宽时逐步缩小字号，尽量避免英文/日文译文被省略号截断。</summary>
+        private static Font FitTileFont(string text, bool bold, float startPx, float minPx, float maxW)
+        {
+            string t = text ?? "";
+            for (float sz = startPx; sz >= minPx; sz -= 0.5f)
+            {
+                var f = Ui.Font(sz, bold);
+                if (Ui.TextWidth(t, f) <= maxW) return f;
+            }
+            return Ui.Font(minPx, bold);
+        }
+
         private void DrawTileAction(Graphics g, bool disabled)
         {
             float pad = Ui.SF(12);
@@ -255,9 +267,9 @@ namespace TOAHEX
 
             float tx = ir.Right + Ui.SF(10);
             float tw = Width - tx - Ui.SF(8);
-            var titleFont = Ui.Font(13f, true);
-            var subFont = Ui.Font(10.5f, false);
             bool hasSub = !string.IsNullOrEmpty(SubText);
+            var titleFont = FitTileFont(Text, true, 13f, 10.5f, tw);
+            var subFont = FitTileFont(SubText, false, 10.5f, 8.5f, tw);
             if (hasSub)
             {
                 float titleH = Ui.SF(16), subH = Ui.SF(14), gap = Ui.SF(3);

@@ -258,12 +258,14 @@ namespace TOAHEX
             dgvFSChamber.SetBounds(Ui.S(10), Ui.S(8), _fsGridCard.Width - Ui.S(20), _fsGridCard.Height - Ui.S(18));
 
             _fsMaxTitle.SetBounds(Ui.S(16), Ui.S(14), Ui.S(200), Ui.S(18));
+            int fsX = Ui.S(16);
             for (int i = 0; i < 4; i++)
             {
-                int x = Ui.S(16) + i * Ui.S(118);
-                _fsMaxCaps[i].SetBounds(x, Ui.S(44), Ui.S(28), Ui.S(32));
-                _fsMaxFields[i].SetBounds(x + Ui.S(30), Ui.S(44), Ui.S(70), Ui.S(32));
+                int capW = Math.Max(Ui.S(28), Ui.TextWidth(_fsMaxCaps[i].Text ?? "", _fsMaxCaps[i].Font) + Ui.S(4));
+                _fsMaxCaps[i].SetBounds(fsX, Ui.S(44), capW, Ui.S(32));
+                _fsMaxFields[i].SetBounds(fsX + capW + Ui.S(2), Ui.S(44), Ui.S(70), Ui.S(32));
                 PlaceNumberInHost(_fsMaxFields[i], numFSChamberMax[i], Ui.S(9), Ui.S(6));
+                fsX += capW + Ui.S(2) + Ui.S(70) + Ui.S(14);
             }
             int bwReset = Math.Max(Ui.S(100), btnFSAllReset.PreferredWidth(24));
             int bwMax = Math.Max(Ui.S(100), btnFSAllMax.PreferredWidth(24));
@@ -632,20 +634,32 @@ namespace TOAHEX
             lstQuestSummary.SetBounds(rx, listTop + Ui.S(126), rw2, Math.Max(Ui.S(80), listH2 - Ui.S(126)));
 
             // ---- 自定义 ----
-            _stCustomCap.SetBounds(Ui.S(18), Ui.S(14), Ui.S(220), Ui.S(18));
+            int customCapW = Math.Max(Ui.S(180), Ui.TextWidth(_stCustomCap.Text ?? "", _stCustomCap.Font) + Ui.S(8));
+            _stCustomCap.SetBounds(Ui.S(18), Ui.S(14), customCapW, Ui.S(18));
             int colW2 = Ui.S(250);
+            int capWCol0 = 0, capWCol1 = 0;
+            for (int i = 0; i < 6; i++)
+            {
+                float cw = Ui.TextWidth(_stCustomCaps[i].Text ?? "", _stCustomCaps[i].Font) + Ui.S(6);
+                if (i % 2 == 0) capWCol0 = Math.Max(capWCol0, (int)Math.Ceiling(cw));
+                else capWCol1 = Math.Max(capWCol1, (int)Math.Ceiling(cw));
+            }
+            capWCol0 = Math.Max(capWCol0, Ui.S(46));
+            capWCol1 = Math.Max(capWCol1, Ui.S(56));
             for (int i = 0; i < 6; i++)
             {
                 int col = i % 2, row = i / 2;
                 int x = Ui.S(18) + col * colW2;
                 int y = Ui.S(48) + row * Ui.S(50);
                 bool hasSearch = i == 0 || i == 1;
-                _stCustomCaps[i].SetBounds(x, y, Ui.S(58), Ui.S(32));
-                int fw = hasSearch ? Ui.S(86) : Ui.S(150);
-                _stCustomFields[i].SetBounds(x + Ui.S(62), y, fw, Ui.S(32));
+                int capW = col == 0 ? capWCol0 : capWCol1;
+                _stCustomCaps[i].SetBounds(x, y, capW, Ui.S(32));
+                int fw = hasSearch ? Math.Min(Ui.S(86), Math.Max(Ui.S(56), colW2 - capW - Ui.S(4) - Ui.S(54) - Ui.S(6))) : Ui.S(150);
+                int fx = x + capW + Ui.S(4);
+                _stCustomFields[i].SetBounds(fx, y, fw, Ui.S(32));
                 PlaceTextInHost(_stCustomFields[i], (TextBox)_stCustomFields[i].Controls[0], Ui.S(9), Ui.S(6));
-                if (i == 0) btnCustomSearchMap.SetBounds(x + Ui.S(62) + fw + Ui.S(6), y, Ui.S(54), Ui.S(32));
-                if (i == 1) btnCustomSearchEvent.SetBounds(x + Ui.S(62) + fw + Ui.S(6), y, Ui.S(54), Ui.S(32));
+                if (i == 0) btnCustomSearchMap.SetBounds(fx + fw + Ui.S(6), y, Ui.S(54), Ui.S(32));
+                if (i == 1) btnCustomSearchEvent.SetBounds(fx + fw + Ui.S(6), y, Ui.S(54), Ui.S(32));
             }
             int btmY = PH - Ui.S(46);
             // 按钮宽度随当前语言文本自适应（英文比中文长，固定宽度会裁字）
@@ -1120,7 +1134,7 @@ namespace TOAHEX
             {
                 menuToolsCharName.Text = Lang.T("更改角色名…", "キャラ名変更…");
                 menuToolsConvertPs2.Text = Lang.T("PS2 → 3DS 存档转换…", "PS2 → 3DS セーブ変換…");
-                if (menuToolsNewInitial != null) menuToolsNewInitial.Text = Lang.T("新建初始存档…", "初期セーブを新規作成…");
+                if (menuToolsNewInitial != null) menuToolsNewInitial.Text = Lang.T("新建初始存档（3DS）…", "初期セーブを新規作成（3DS）…");
                 menuToolsBackupSave.Text = Lang.T("保存时备份存档（生成 .bak）", "保存時にバックアップ作成（.bak）");
                 if (menuHelpAbout != null) menuHelpAbout.Text = Lang.T("关于 TOAHEX…", "バージョン情報…");
             }

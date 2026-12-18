@@ -35,7 +35,7 @@ namespace TOAHEX
             txtSearch = new TextBox();
             txtSearch.TextChanged += TxtSearch_TextChanged;
 
-            dgvArtes = new DataGridView();
+            dgvArtes = new UiDataGridView();
             dgvArtes.AllowUserToAddRows = false;
             dgvArtes.AllowUserToDeleteRows = false;
             dgvArtes.ReadOnly = true;

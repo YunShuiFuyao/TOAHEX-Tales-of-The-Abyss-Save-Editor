@@ -939,6 +939,451 @@ namespace TOAHEX
         }
     }
 
+    /// <summary>仿游戏「响律符」界面的六维能力雷达：嵌入游戏纹章圆盘底图 + 半透明绿色多边形 + 深灰中心六边形。</summary>
+    public class UiRadarChart : Control
+    {
+        public readonly long[] Values = new long[6];
+        public string[] Names = { "物攻", "物防", "谱攻", "谱防", "敏捷", "成长" };
+        public int RingIndex = 2;
+        private static readonly string[] RingRes =
+        {
+            "TOAHEX.Icon.radar_ring_0.png", "TOAHEX.Icon.radar_ring_1.png",
+            "TOAHEX.Icon.radar_ring_2.png", "TOAHEX.Icon.radar_ring_3.png"
+        };
+        private static readonly Image[] RingCache = new Image[4];
+        private static bool _ringTried;
+        // 轴上方向：顶部开始顺时针 6 轴
+        private static readonly double[] AxisDeg = { -90, -30, 30, 90, 150, 210 };
+        public Color FillColor = Color.FromArgb(224, 78, 129, 33);
+        public Color EdgeColor = Color.FromArgb(120, 42, 78, 16);
+        public Color HubColor = Color.FromArgb(255, 70, 70, 74);
+        public Color NameColor = Ui.Hex("#4A4335");
+        public Color ValueColor = Ui.Hex("#3D7A24");
+        /// <summary>拖动顶点修改数值时触发：轴序号 0-5（物攻/物防/谱攻/谱防/敏捷/成长）与新值。</summary>
+        public event Action<int, long> ValueChanging;
+        public event Action DragCompleted;
+
+        private bool _editable;
+        public bool Editable
+        {
+            get { return _editable; }
+            set
+            {
+                if (_editable == value) return;
+                _editable = value;
+                if (!value && _dragging) { _dragging = false; Capture = false; }
+                Invalidate();
+            }
+        }
+        private bool _dragging;
+        private int _dragAxis = -1;
+        private double _capCombat = 2500.0, _capGrowth = 200.0;
+        private float _gcx, _gcy, _gRingR, _gPolyMax;
+        private const double CombatCapMin = 2500.0, GrowthCapMin = 200.0;
+
+        public UiRadarChart()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                     ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            BackColor = Color.White;
+        }
+
+        public void SetData(string[] names, long[] values, int ringIndex)
+        {
+            if (names != null && names.Length == 6) Names = (string[])names.Clone();
+            if (values != null)
+                for (int i = 0; i < 6 && i < values.Length; i++) Values[i] = values[i];
+            RingIndex = ((ringIndex % 4) + 4) % 4;
+            if (!_dragging)
+            {
+                double maxCombat = 1;
+                for (int i = 0; i < 5; i++) if (Values[i] > maxCombat) maxCombat = Values[i];
+                _capCombat = Math.Max(CombatCapMin, maxCombat * 1.08);
+                double growthVal = Math.Max(0, Values[5]);
+                _capGrowth = Math.Max(GrowthCapMin, growthVal * 1.35);
+            }
+            Invalidate();
+        }
+
+        private void ComputeGeometry(out float cx, out float cy, out float ringR, out float polyMax)
+        {
+            float sidePad = Math.Min(Ui.SF(92), Width * 0.25f);
+            float tbPad = Ui.SF(44);
+            float ringSize = Math.Min(Width - sidePad * 2, Height - tbPad * 2);
+            ringSize = Math.Max(Ui.SF(64), Math.Min(ringSize, Math.Min(Width, Height) - Ui.SF(4)));
+            cx = Width / 2f;
+            cy = Height / 2f;
+            ringR = ringSize / 2f;
+            polyMax = ringR * 0.80f;
+        }
+
+        private static double Normalize180(double a)
+        {
+            while (a > 180) a -= 360;
+            while (a < -180) a += 360;
+            return a;
+        }
+
+        /// <summary>命中圆盘内的最近轴；不在环内返回 -1。</summary>
+        private int HitAxis(Point p, out double ringFrac)
+        {
+            float cx, cy, ringR, polyMax;
+            ComputeGeometry(out cx, out cy, out ringR, out polyMax);
+            ringFrac = 0;
+            double dx = p.X - cx, dy = p.Y - cy;
+            double dist = Math.Sqrt(dx * dx + dy * dy);
+            if (dist > ringR * 1.02 || dist < Ui.SF(7)) return -1;
+            double ang = Math.Atan2(dy, dx) * 180.0 / Math.PI;
+            int best = 0;
+            double bestDiff = 999;
+            for (int i = 0; i < 6; i++)
+            {
+                double d = Math.Abs(Normalize180(ang - AxisDeg[i]));
+                if (d < bestDiff) { bestDiff = d; best = i; }
+            }
+            ringFrac = dist / Math.Max(1, ringR);
+            return best;
+        }
+
+        protected override void OnMouseDown(MouseEventArgs e)
+        {
+            base.OnMouseDown(e);
+            if (!Editable || e.Button != MouseButtons.Left) return;
+            double frac;
+            int axis = HitAxis(e.Location, out frac);
+            if (axis < 0) return;
+            _dragging = true;
+            _dragAxis = axis;
+            Capture = true;
+            UpdateDrag(e.Location);
+        }
+
+        protected override void OnMouseMove(MouseEventArgs e)
+        {
+            base.OnMouseMove(e);
+            if (_dragging)
+            {
+                UpdateDrag(e.Location);
+                return;
+            }
+            if (Editable)
+            {
+                double frac;
+                Cursor = HitAxis(e.Location, out frac) >= 0 ? Cursors.Hand : Cursors.Default;
+            }
+            else Cursor = Cursors.Default;
+        }
+
+        protected override void OnMouseUp(MouseEventArgs e)
+        {
+            base.OnMouseUp(e);
+            if (!_dragging) return;
+            _dragging = false;
+            _dragAxis = -1;
+            Capture = false;
+            Invalidate();
+            var h = DragCompleted;
+            if (h != null) h();
+        }
+
+        protected override void OnMouseCaptureChanged(EventArgs e)
+        {
+            base.OnMouseCaptureChanged(e);
+            if (!Capture && _dragging)
+            {
+                _dragging = false;
+                _dragAxis = -1;
+                Invalidate();
+                var h = DragCompleted;
+                if (h != null) h();
+            }
+        }
+
+        private void UpdateDrag(Point p)
+        {
+            if (_dragAxis < 0 || _gPolyMax <= 0) return;
+            double ang = AxisDeg[_dragAxis] * Math.PI / 180.0;
+            double ux = Math.Cos(ang), uy = Math.Sin(ang);
+            double proj = (p.X - _gcx) * ux + (p.Y - _gcy) * uy;
+            double ratio = Math.Max(0.0, Math.Min(1.0, proj / _gPolyMax));
+            double cap = _dragAxis < 5 ? _capCombat : _capGrowth;
+            long val = (long)Math.Round(ratio * cap);
+            if (Values[_dragAxis] == val) return;
+            Values[_dragAxis] = val;
+            Invalidate();
+            var h = ValueChanging;
+            if (h != null) h(_dragAxis, val);
+        }
+
+        private static Image EnsureRing(int idx)
+        {
+            if (idx < 0 || idx > 3) idx = 2;
+            if (RingCache[idx] != null) return RingCache[idx];
+            if (!_ringTried)
+            {
+                _ringTried = true;
+                for (int k = 0; k < 4; k++)
+                {
+                    try
+                    {
+                        using (var s = System.Reflection.Assembly.GetExecutingAssembly()
+                                   .GetManifestResourceStream(RingRes[k]))
+                        {
+                            if (s != null)
+                            {
+                                using (var tmp = Image.FromStream(s))
+                                    RingCache[k] = new Bitmap(tmp);
+                                continue;
+                            }
+                        }
+                    }
+                    catch { }
+                    try
+                    {
+                        string p = System.IO.Path.Combine(Application.StartupPath, "Icon", "radar_ring_" + k + ".png");
+                        if (System.IO.File.Exists(p))
+                        {
+                            using (var tmp = Image.FromFile(p))
+                                RingCache[k] = new Bitmap(tmp);
+                        }
+                    }
+                    catch { }
+                }
+            }
+            return RingCache[idx];
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+            g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+            g.Clear(BackColor);
+            if (Width < 80 || Height < 80) return;
+
+            // 四周留出轴名/数值标签空间（左右比上下更宽，容纳英文长名）
+            float cx, cy, ringR, polyMax;
+            ComputeGeometry(out cx, out cy, out ringR, out polyMax);
+            _gcx = cx; _gcy = cy; _gRingR = ringR; _gPolyMax = polyMax;
+            float ringSize = ringR * 2f;
+
+            // 底图：游戏纹章圆盘
+            Image ring = EnsureRing(RingIndex);
+            if (ring != null)
+            {
+                g.DrawImage(ring, new RectangleF(cx - ringR, cy - ringR, ringSize, ringSize));
+            }
+            else
+            {
+                using (var b = new SolidBrush(Ui.Hex("#D7CFBB")))
+                    g.FillEllipse(b, cx - ringR, cy - ringR, ringSize, ringSize);
+                using (var p = new Pen(Ui.Hex("#9C9077"), Math.Max(1f, Ui.SF(2))))
+                    g.DrawEllipse(p, cx - ringR, cy - ringR, ringSize, ringSize);
+            }
+
+            // 六轴比例：五项战斗能力共用动态上限（至少 2500），成长单独按成长上限缩放（拖拽时锁定当前上限）
+            double growthVal = Math.Max(0, Values[5]);
+            var pts = new PointF[6];
+            for (int i = 0; i < 6; i++)
+            {
+                double ratio = i < 5
+                    ? Math.Min(1.0, Math.Max(0.0, Values[i] / _capCombat))
+                    : Math.Min(1.0, Math.Max(0.0, growthVal / _capGrowth));
+                double ang = AxisDeg[i] * Math.PI / 180.0;
+                float rr = Math.Max(Ui.SF(2.5f), (float)(polyMax * ratio));
+                pts[i] = new PointF(cx + (float)Math.Cos(ang) * rr, cy + (float)Math.Sin(ang) * rr);
+            }
+            using (var fill = new SolidBrush(FillColor))
+                g.FillPolygon(fill, pts);
+            using (var pen = new Pen(EdgeColor, Math.Max(1f, Ui.SF(1.2f))))
+            {
+                pen.LineJoin = LineJoin.Round;
+                g.DrawPolygon(pen, pts);
+            }
+
+            // 中心深灰六边形（与游戏一致，半径约环半径的 15.5%）
+            float hubR = ringR * 0.155f;
+            var hub = new PointF[6];
+            for (int i = 0; i < 6; i++)
+            {
+                double ang = AxisDeg[i] * Math.PI / 180.0;
+                hub[i] = new PointF(cx + (float)Math.Cos(ang) * hubR, cy + (float)Math.Sin(ang) * hubR);
+            }
+            using (var hb = new SolidBrush(HubColor)) g.FillPolygon(hb, hub);
+
+            // 拖拽手柄：六个顶点的小圆点
+            if (Editable)
+            {
+                for (int i = 0; i < 6; i++)
+                {
+                    bool active = _dragging && _dragAxis == i;
+                    float hr = active ? Ui.SF(4.6f) : Ui.SF(3.1f);
+                    var rect = new RectangleF(pts[i].X - hr, pts[i].Y - hr, hr * 2, hr * 2);
+                    using (var fb = new SolidBrush(active ? FillColor : Color.FromArgb(245, 255, 255, 255)))
+                        g.FillEllipse(fb, rect);
+                    using (var hp = new Pen(active ? Color.FromArgb(255, 42, 78, 16) : Color.FromArgb(220, 61, 122, 36), Math.Max(1f, Ui.SF(1.7f))))
+                        g.DrawEllipse(hp, rect);
+                }
+            }
+
+            // 轴名 + 数值
+            var nameFont = Ui.Font(11.5f, true);
+            var valFont = Ui.Font(11f, true);
+            float lineH = Ui.SF(16);
+            for (int i = 0; i < 6; i++)
+            {
+                string nm = Names != null && i < Names.Length && Names[i] != null ? Names[i] : "";
+                string val = Values[i].ToString();
+                DrawAxisLabel(g, i, cx, cy, ringR, nm, val, nameFont, valFont, lineH);
+            }
+        }
+
+        private void DrawAxisLabel(Graphics g, int i, float cx, float cy, float ringR,
+            string name, string val, Font nf, Font vf, float lineH)
+        {
+            if (i == 0)
+            {
+                float w = Math.Max(Ui.TextWidth(name, nf), Ui.TextWidth(val, vf)) + Ui.SF(10);
+                float x = cx - w / 2f;
+                Ui.DrawTextEllipsis(g, name, nf, NameColor, new RectangleF(x, cy - ringR - lineH * 2 - Ui.SF(2), w, lineH), Ui.CenterMid);
+                Ui.DrawTextEllipsis(g, val, vf, ValueColor, new RectangleF(x, cy - ringR - lineH - Ui.SF(1), w, lineH), Ui.CenterMid);
+            }
+            else if (i == 3)
+            {
+                float w = Math.Max(Ui.TextWidth(name, nf), Ui.TextWidth(val, vf)) + Ui.SF(10);
+                float x = cx - w / 2f;
+                Ui.DrawTextEllipsis(g, name, nf, NameColor, new RectangleF(x, cy + ringR + Ui.SF(2), w, lineH), Ui.CenterMid);
+                Ui.DrawTextEllipsis(g, val, vf, ValueColor, new RectangleF(x, cy + ringR + Ui.SF(2) + lineH, w, lineH), Ui.CenterMid);
+            }
+            else if (i == 1 || i == 2)
+            {
+                float y = cy + (i == 1 ? -1f : 1f) * ringR * 0.47f - lineH;
+                float x = cx + ringR * 0.86f + Ui.SF(4);
+                float w = Math.Max(Ui.SF(30), Width - x - Ui.SF(2));
+                Ui.DrawTextEllipsis(g, name, nf, NameColor, new RectangleF(x, y, w, lineH), Ui.LeftMid);
+                Ui.DrawTextEllipsis(g, val, vf, ValueColor, new RectangleF(x, y + lineH, w, lineH), Ui.LeftMid);
+            }
+            else
+            {
+                float y = cy + (i == 5 ? -1f : 1f) * ringR * 0.47f - lineH;
+                float right = cx - ringR * 0.86f - Ui.SF(4);
+                float x = Math.Max(Ui.SF(2), right - Ui.SF(140));
+                float w = Math.Max(Ui.SF(30), right - x);
+                Ui.DrawTextEllipsis(g, name, nf, NameColor, new RectangleF(x, y, w, lineH), Ui.RightMid);
+                Ui.DrawTextEllipsis(g, val, vf, ValueColor, new RectangleF(x, y + lineH, w, lineH), Ui.RightMid);
+            }
+        }
+    }
+
+    /// <summary>雷达页左侧信息列：标题、当前响律符、六项能力数值（基础 + 加成）。</summary>
+    public class UiRadarInfoPanel : Control
+    {
+        public string Title = "能力雷达";
+        public string CoreCaption = "当前响律符";
+        public string CoreName = "-";
+        public string Footer = "";
+        public string[] Names = new string[6];
+        public readonly long[] BaseValues = new long[6];
+        public readonly long[] BonusValues = new long[6];
+        public bool HasSave;
+
+        public UiRadarInfoPanel()
+        {
+            SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint |
+                     ControlStyles.OptimizedDoubleBuffer | ControlStyles.ResizeRedraw, true);
+            BackColor = Color.White;
+        }
+
+        public void SetData(string title, string coreCaption, string coreName,
+            string[] names, long[] bases, long[] bonuses, bool hasSave, string footer)
+        {
+            Title = title ?? "";
+            CoreCaption = coreCaption ?? "";
+            CoreName = string.IsNullOrEmpty(coreName) ? "-" : coreName;
+            if (names != null && names.Length == 6) Names = (string[])names.Clone();
+            if (bases != null)
+                for (int i = 0; i < 6 && i < bases.Length; i++) BaseValues[i] = bases[i];
+            if (bonuses != null)
+                for (int i = 0; i < 6 && i < bonuses.Length; i++) BonusValues[i] = bonuses[i];
+            HasSave = hasSave;
+            Footer = footer ?? "";
+            Invalidate();
+        }
+
+        protected override void OnPaint(PaintEventArgs e)
+        {
+            var g = e.Graphics;
+            g.SmoothingMode = SmoothingMode.AntiAlias;
+            g.Clear(BackColor);
+            float W = Width;
+            float H = Height;
+            if (W < 60 || H < 60) return;
+            float innerR = W - Ui.SF(3);   // 右内边距，防止右对齐文字末位被控件边缘裁掉
+
+            // 高度自适应：矮窗口下压缩标题/响律符区/行距/字号，保证 6 行 + 底部提示都不重叠
+            bool compact = H < Ui.SF(292);
+            float titleH = compact ? Ui.SF(18) : Ui.SF(20);
+            Ui.DrawText(g, Title, Ui.Font(compact ? 13.5f : 15f, true), Ui.Ink, new RectangleF(0, 0, W, titleH), Ui.LeftMid);
+            float line1 = compact ? Ui.SF(22) : Ui.SF(29);
+            Ui.HLine(g, 0, W, line1, Ui.Hex("#EFEBE1"));
+
+            float capY = compact ? Ui.SF(28) : Ui.SF(40);
+            Ui.DrawText(g, CoreCaption, Ui.Font(compact ? 9.5f : 10.5f, true), Ui.Faint,
+                new RectangleF(0, capY, W, Ui.SF(13)), Ui.LeftMid);
+            float nameY = compact ? Ui.SF(41) : Ui.SF(56);
+            float nameH = compact ? Ui.SF(19) : Ui.SF(22);
+            Ui.DrawTextEllipsis(g, CoreName, Ui.Font(compact ? 13.5f : 15f, true), Ui.Ink,
+                new RectangleF(0, nameY, W, nameH), Ui.LeftMid);
+            float line2 = compact ? Ui.SF(64) : Ui.SF(92);
+            Ui.HLine(g, 0, W, line2, Ui.Hex("#EFEBE1"));
+
+            float top = line2 + Ui.SF(6);
+            float footerH = compact ? Ui.SF(20) : Ui.SF(26);
+            bool showFooter = !string.IsNullOrEmpty(Footer) && H >= top + 6 * Ui.SF(18) + footerH + Ui.SF(4);
+            float avail = Math.Max(Ui.SF(100), H - top - (showFooter ? footerH + Ui.SF(2) : Ui.SF(2)));
+            float rowH = Math.Max(Ui.SF(17), Math.Min(Ui.SF(36), avail / 6f));
+            float fs = rowH < Ui.SF(21) ? 11f : (compact ? 11.8f : 12.5f);
+            if (rowH < Ui.SF(19)) fs = 10.2f;
+            var lf = Ui.Font(fs, true);
+            var bf = Ui.Font(fs + 0.5f, true, true);
+            var pf = Ui.Font(fs, true, true);
+            for (int i = 0; i < 6; i++)
+            {
+                float ry = top + i * rowH;
+                string nm = Names != null && i < Names.Length && Names[i] != null ? Names[i] : "";
+                Ui.DrawTextEllipsis(g, nm, lf, Ui.Hex("#4C5B53"), new RectangleF(0, ry, W * 0.46f, rowH), Ui.LeftMid);
+                if (i == 5)
+                {
+                    string gv = HasSave ? BaseValues[5].ToString() : "-";
+                    float gw = Ui.TextWidth(gv, bf) + Ui.SF(8);
+                    Ui.DrawText(g, gv, bf, HasSave ? Ui.Ink : Ui.Faint, new RectangleF(innerR - gw, ry, gw, rowH), Ui.RightMid);
+                    continue;
+                }
+                if (!HasSave)
+                {
+                    float dw = Ui.TextWidth("-", bf) + Ui.SF(8);
+                    Ui.DrawText(g, "-", bf, Ui.Faint, new RectangleF(innerR - dw, ry, dw, rowH), Ui.RightMid);
+                    continue;
+                }
+                string bs = BaseValues[i].ToString();
+                string ps = BonusValues[i] > 0 ? "+ " + BonusValues[i] : "";
+                float right = innerR;
+                if (!string.IsNullOrEmpty(ps))
+                {
+                    float pw = Ui.TextWidth(ps, pf) + Ui.SF(8);
+                    Ui.DrawText(g, ps, pf, Ui.Hex("#3D7A24"), new RectangleF(right - pw, ry, pw, rowH), Ui.RightMid);
+                    right -= pw + Ui.SF(1);
+                }
+                float bw = Ui.TextWidth(bs, bf) + Ui.SF(8);
+                Ui.DrawText(g, bs, bf, Ui.Ink, new RectangleF(right - bw, ry, bw, rowH), Ui.RightMid);
+            }
+            if (showFooter)
+                Ui.DrawTextEllipsis(g, Footer, Ui.Font(compact ? 10f : 11f, false), Ui.Hex("#8A9690"),
+                    new RectangleF(0, H - footerH, W, footerH), Ui.LeftMid);
+        }
+    }
+
     /// <summary>装备行（64px）：图标底 + 槽位/英文小标 + 装备名；右侧「更改」按钮另放。</summary>
     public class UiEquipRowView : Control
     {
@@ -968,17 +1413,46 @@ namespace TOAHEX
             var g = e.Graphics;
             g.SmoothingMode = SmoothingMode.AntiAlias;
             g.Clear(BackColor);
-            float tile = Ui.SF(38);
+            float tile = Math.Min(Ui.SF(38), Math.Max(Ui.SF(16), Height - Ui.SF(4)));
             var ir = new RectangleF(Ui.SF(8), (Height - tile) / 2f, tile, tile);
             Ui.FillRound(g, ir, Ui.SF(11), IconBack);
             UiIcon.Draw(g, IconName, new RectangleF(ir.X + tile * 0.24f, ir.Y + tile * 0.24f, tile * 0.52f, tile * 0.52f), IconFore, 1.8f);
+
             float tx = Ui.SF(58);
             var sf = Ui.Font(10.5f, true);
-            Ui.DrawText(g, SlotText, sf, Ui.Hex("#8F9C96"), new RectangleF(tx, Ui.SF(14), Width - tx - 4, Ui.SF(14)), Ui.LeftMid);
-            float sw = Ui.TextWidth(SlotText, sf);
+            // 行高会随窗口高度缩放（最小窗口时约 44px）：两行文字按可用高度整体垂直居中并自动缩小字号，
+            // 避免物品名下半被行底裁掉。
+            float slotH = Math.Max(Ui.SF(14), sf.GetHeight(g));
+            float gap = Ui.SF(2);
+            float[] nameSizes = { 14.5f, 14f, 13.5f, 13f, 12.5f, 12f, 11.5f };
+            Font nf = Ui.Font(nameSizes[nameSizes.Length - 1], true);
+            float nameH = nf.GetHeight(g);
+            foreach (float sz in nameSizes)
+            {
+                var f = Ui.Font(sz, true);
+                float fh = f.GetHeight(g);
+                if (slotH + gap + fh <= Height - Ui.SF(2)) { nf = f; nameH = fh; break; }
+            }
+            if (slotH + gap + nameH > Height - Ui.SF(2))
+            {
+                // 极窄行：进一步压缩行距，仍保证文字完整落在控件内
+                float avail = Math.Max(Ui.SF(14), Height - Ui.SF(2));
+                float k = avail / Math.Max(1f, slotH + gap + nameH);
+                slotH *= k; gap *= k; nameH *= k;
+            }
+            float top = Math.Max(Ui.SF(1), (Height - (slotH + gap + nameH)) / 2f);
+            float slotFontH = Math.Max(slotH, Ui.SF(14));
+            var slotRect = new RectangleF(tx, top + (slotH - slotFontH) / 2f, Math.Max(Ui.SF(10), Width - tx - Ui.SF(4)), slotFontH);
+            Ui.DrawText(g, SlotText ?? "", sf, Ui.Hex("#8F9C96"), slotRect, Ui.LeftMid);
+            float sw = Ui.TextWidth(SlotText ?? "", sf);
             if (!string.IsNullOrEmpty(SlotEn))
-                Ui.DrawText(g, SlotEn, Ui.Font(9f, true, true), Ui.Hex("#B0BBB5"), new RectangleF(tx + sw + Ui.SF(6), Ui.SF(14), Width - tx - sw - 6, Ui.SF(14)), Ui.LeftMid);
-            Ui.DrawTextEllipsis(g, ItemName, Ui.Font(14.5f, true), Ui.Ink, new RectangleF(tx, Ui.SF(32), Width - tx - 2, Ui.SF(22)), Ui.LeftMid);
+            {
+                float enX = tx + sw + Ui.SF(6);
+                var enRect = new RectangleF(enX, top + (slotH - slotFontH) / 2f, Math.Max(Ui.SF(10), Width - enX - Ui.SF(4)), slotFontH);
+                Ui.DrawTextEllipsis(g, SlotEn, Ui.Font(9f, true, true), Ui.Hex("#B0BBB5"), enRect, Ui.LeftMid);
+            }
+            var nameRect = new RectangleF(tx, top + slotH + gap, Math.Max(Ui.SF(10), Width - tx - Ui.SF(2)), Math.Max(nameH, nf.GetHeight(g)));
+            Ui.DrawTextEllipsis(g, ItemName ?? "-", nf, Ui.Ink, nameRect, Ui.LeftMid);
             if (DrawBottomLine) Ui.HLine(g, 0, Width, Height - 0.5f, Ui.RowLine);
         }
     }

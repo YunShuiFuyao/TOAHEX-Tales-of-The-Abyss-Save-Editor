@@ -13,6 +13,12 @@ namespace TOAHEX
         private UiFieldPanel _cFldLevel, _cFldExp;
         private Panel _cContentHost;
         private readonly Panel[] _cPanes = new Panel[5];
+        private Panel _cRadarPane;
+        private UiRadarChart _cRadarChart;
+        private UiRadarInfoPanel _cRadarInfo;
+        private UiButton _cRadarJumpBtn, _cRadarBackBtn;
+        private bool _cRadarVisible;
+        private Panel _cArteUsageScroll;
         private UiFieldPanel[] _cBaseFields = new UiFieldPanel[5];
         private Label[] _cBaseCaps = new Label[5];
         private Label[] _cGrowCapLabels = new Label[8];
@@ -135,7 +141,7 @@ namespace TOAHEX
             btnTitleChange.Font = Ui.Font(12f, true);
             btnTitleChange.Visible = true;
             _cLeftBody.Controls.Add(btnTitleChange);
-            lblTitle.TextChanged += (s, e) => { if (_cHeader != null) RefreshCharacterSummary(); };
+            lblTitle.TextChanged += (s, e) => { FitTitleFont(); if (_cHeader != null) RefreshCharacterSummary(); };
             // z-order：标题行必须压在基础/战斗面板之上（后添加的控件 z-order 更低）
             _cLineTitle.BringToFront(); _cTitleCap.BringToFront(); lblTitle.BringToFront(); btnTitleChange.BringToFront();
 
@@ -198,7 +204,7 @@ namespace TOAHEX
 
             _cContentHost = new Panel { BackColor = Color.White };
             _cContentCard.Controls.Add(_cContentHost);
-            for (int i = 0; i < 5; i++)
+            for (int i = 0; i < _cPanes.Length; i++)
             {
                 _cPanes[i] = new Panel { BackColor = Color.White, Visible = i == 0 };
                 _cContentHost.Controls.Add(_cPanes[i]);
@@ -210,6 +216,7 @@ namespace TOAHEX
             BuildArtesPane();
             BuildAdPane();
             BuildTitlePane();
+            BuildRadarPane();
 
             // 子页切换由可见的 UiTabStrip 驱动（隐藏的 charInnerTab 作为数据模型，不依赖其原生通知）
             if (charInnerTab.SelectedIndex < 0 && charInnerTab.TabPages.Count > 0) charInnerTab.SelectedIndex = 0;
@@ -278,6 +285,17 @@ namespace TOAHEX
             _cStatusSel = new UiSelect { DrawFrame = true, BackColor = Color.White, FontPx = 12.5f, BoldFont = true, Radius = 8 };
             _cStatusSel.Bind(cmbCharStatus);
             pane.Controls.Add(_cStatusSel);
+
+            // 属性雷达跳转按钮（放在属性页标题行右侧）
+            _cRadarJumpBtn = new UiButton
+            {
+                Text = LangText("属性雷达", "能力レーダー"),
+                Kind = UiButtonKind.Outline,
+                BackColor = Color.White,
+                Font = Ui.Font(11.5f, true),
+            };
+            _cRadarJumpBtn.Click += (s, e) => ShowRadarView(true);
+            pane.Controls.Add(_cRadarJumpBtn);
         }
 
         /// <summary>状态下拉切换：按位图写回角色块 CHAR_STATUS。</summary>
@@ -386,16 +404,18 @@ namespace TOAHEX
             if (_cArteAll != null) { _cArteAll.Kind = UiButtonKind.Soft; _cArteAll.BackColor = Color.White; pane.Controls.Add(_cArteAll); }
             if (_cArteNone != null) { _cArteNone.Kind = UiButtonKind.Soft; _cArteNone.BackColor = Color.White; pane.Controls.Add(_cArteNone); }
 
-            // 右：使用次数
+            // 右：使用次数（放进自动滚动面板，窄/矮窗口下保留完整名称而不硬挤列）
             _cArteUsageCap = RLabel(LangText("使用次数", "使用回数"), 14.5f, true, Ui.Ink, Color.White);
             pane.Controls.Add(_cArteUsageCap);
+            _cArteUsageScroll = new Panel { BackColor = Color.White, AutoScroll = true };
+            pane.Controls.Add(_cArteUsageScroll);
             for (int i = 0; i < 25; i++)
             {
                 var l = lblArteUsage[i];
                 l.AutoSize = false; l.Font = Ui.Font(12f, false); l.ForeColor = Ui.Hex("#3A4942"); l.BackColor = Color.White;
                 l.TextAlign = ContentAlignment.MiddleLeft; l.AutoEllipsis = true; l.UseMnemonic = false;
-                pane.Controls.Add(l);
-                var fld = HostNumber(numArteUsage[i], pane, Color.White, 12.5f, true, true, HorizontalAlignment.Left, 6);
+                _cArteUsageScroll.Controls.Add(l);
+                var fld = HostNumber(numArteUsage[i], _cArteUsageScroll, Color.White, 12.5f, true, true, HorizontalAlignment.Left, 6);
                 _cArteUsagePanels[i] = fld;
             }
         }
@@ -526,6 +546,7 @@ namespace TOAHEX
                 if (i == idx) _cPanes[i].BringToFront();
             }
             if (btnGetAllEquip != null) { btnGetAllEquip.Visible = idx == 1; btnGetAllEquip.BringToFront(); }
+            if (idx != 0 && _cRadarPane != null && _cRadarPane.Visible) ShowRadarView(false);
             if (idx == 2) SyncArteUsageVisibility();
             if (_cSubTabs != null) _cSubTabs.RefreshView();
             UiLog("ShowCharSubPage idx=" + idx + " vis=" + string.Join(",", _cPanes.Select(p => p.Visible ? "1" : "0").ToArray()));
@@ -580,12 +601,15 @@ namespace TOAHEX
             int abY = rowY + topRowH + Ui.S(2);
             int abH = Math.Max(Ui.S(150), trY - abY - Ui.S(2));
             _cAbility.SetBounds(Ui.S(18), abY, leftW - Ui.S(36), abH);
-            // 称号行（贴底）
+            // 称号行（贴底）：标题标签宽度按文字自适应（英文 Current Title 不再折行），称号文本自动缩字防截断
             _cLineTitle.SetBounds(0, trY, leftW, 1);
-            _cTitleCap.SetBounds(Ui.S(18), trY + Ui.S(5), Ui.S(62), Ui.S(32));
+            int titleCapW = Math.Max(Ui.S(62), Ui.TextWidth(_cTitleCap.Text ?? "", _cTitleCap.Font) + Ui.S(4));
+            _cTitleCap.SetBounds(Ui.S(18), trY + Ui.S(5), titleCapW, Ui.S(32));
             int chBtn = Math.Max(Ui.S(52), btnTitleChange.PreferredWidth(22));
-            lblTitle.SetBounds(Ui.S(84), trY + Ui.S(5), leftW - Ui.S(84) - Ui.S(18) - chBtn - Ui.S(8), Ui.S(32));
+            int titleX = Ui.S(18) + titleCapW + Ui.S(8);
+            lblTitle.SetBounds(titleX, trY + Ui.S(5), Math.Max(Ui.S(40), leftW - titleX - Ui.S(18) - chBtn - Ui.S(8)), Ui.S(32));
             btnTitleChange.SetBounds(leftW - Ui.S(18) - chBtn, trY + Ui.S(7), chBtn, Ui.S(28));
+            FitTitleFont();
 
             // 战斗模式：2 列 × 4 行
             int colW = (leftW - Ui.S(36) - Ui.S(12)) / 2;
@@ -634,13 +658,60 @@ namespace TOAHEX
             int hostH = ch - Ui.S(46);
             _cContentHost.SetBounds(0, Ui.S(46), rw, hostH);
             int PW = rw, PH = hostH;
-            for (int i = 0; i < 5; i++) _cPanes[i].SetBounds(0, 0, PW, PH);
+            for (int i = 0; i < _cPanes.Length; i++) _cPanes[i].SetBounds(0, 0, PW, PH);
 
             LayoutStatsPane(PW, PH);
             LayoutEquipPane(PW, PH);
             LayoutArtesPane(PW, PH);
             LayoutAdPane(PW, PH);
             LayoutTitlePane(PW, PH);
+            LayoutRadarPane(PW, PH);
+        }
+
+        /// <summary>称号文本过长时逐步缩小字体，尽量完整显示英文长称号。</summary>
+        private void FitTitleFont()
+        {
+            if (lblTitle == null) return;
+            int w = Math.Max(Ui.S(30), lblTitle.Width - Ui.S(2));
+            string t = lblTitle.Text ?? "";
+            float[] sizes = { 13.5f, 13f, 12.5f, 12f, 11.5f, 11f, 10.5f, 10f, 9.5f };
+            foreach (float sz in sizes)
+            {
+                var f = Ui.Font(sz, true);
+                if (Ui.TextWidth(t, f) <= w) { lblTitle.Font = f; return; }
+            }
+            lblTitle.Font = Ui.Font(9.5f, true);
+        }
+
+        /// <summary>术技使用次数列表：按当前可见标签宽度统一选字号，避免英文长名被省略号截断。</summary>
+        private void FitArteUsageLabels()
+        {
+            if (lblArteUsage == null) return;
+            float[] sizes = { 12f, 11.5f, 11f, 10.5f, 10f, 9.5f };
+            float best = 9.5f;
+            foreach (float sz in sizes)
+            {
+                var f = Ui.Font(sz, false);
+                bool ok = true;
+                foreach (var lbl in lblArteUsage)
+                {
+                    if (lbl == null || string.IsNullOrEmpty(lbl.Text)) continue;
+                    int w = Math.Max(Ui.S(20), lbl.Width - Ui.S(2));
+                    if (Ui.TextWidth(lbl.Text, f) > w) { ok = false; break; }
+                }
+                if (ok) { best = sz; break; }
+            }
+            var lf = Ui.Font(best, false);
+            var nf = Ui.Font(Math.Max(9.5f, best - 0.5f), true, true);
+            for (int i = 0; i < 25; i++)
+            {
+                if (lblArteUsage[i] != null) lblArteUsage[i].Font = lf;
+                if (_cArteUsagePanels[i] != null)
+                {
+                    var num = FindNumberInHost(_cArteUsagePanels[i]);
+                    if (num != null) num.Font = nf;
+                }
+            }
         }
 
         private void LayoutStatsPane(int PW, int PH)
@@ -650,7 +721,11 @@ namespace TOAHEX
             int rightW = PW - rightX - Ui.S(18);
 
             _cStatsBaseCap.SetBounds(Ui.S(18), Ui.S(14), Ui.S(140), Ui.S(18));
-            _cStatsBaseLine.SetBounds(Ui.S(18) + Ui.S(88), Ui.S(23), Math.Max(10, leftW2 - Ui.S(18) - Ui.S(88)), 1);
+            int jumpW = Math.Max(Ui.S(82), _cRadarJumpBtn.PreferredWidth(18));
+            int jumpX = leftW2 - jumpW;
+            _cRadarJumpBtn.SetBounds(jumpX, Ui.S(6), jumpW, Ui.S(28));
+            _cStatsBaseLine.SetBounds(Ui.S(18) + Ui.S(88), Ui.S(23),
+                Math.Max(10, jumpX - Ui.S(8) - (Ui.S(18) + Ui.S(88))), 1);
             int baseCapW = Ui.S(90);
             for (int i = 0; i < 5; i++)
             {
@@ -693,8 +768,8 @@ namespace TOAHEX
 
         private void LayoutEquipPane(int PW, int PH)
         {
-            int noteH = PH < Ui.S(330) ? Ui.S(44) : Ui.S(48);
-            int rowH = Math.Max(Ui.S(50), Math.Min(Ui.S(64), (PH - noteH - Ui.S(22) - Ui.S(4)) / 5));
+            int noteH = PH < Ui.S(340) ? Ui.S(40) : Ui.S(48);
+            int rowH = Math.Max(Ui.S(44), Math.Min(Ui.S(64), (PH - noteH - Ui.S(16) - Ui.S(4)) / 5));
             for (int i = 0; i < 5; i++)
             {
                 int y = Ui.S(4) + i * rowH;
@@ -705,7 +780,7 @@ namespace TOAHEX
                 btnEquipChange[i].SetBounds(PW - Ui.S(18) - chW, y + (rowH - Ui.S(28)) / 2, chW, Ui.S(28));
                 btnEquipChange[i].BringToFront();
             }
-            _cEquipNote.SetBounds(Ui.S(12), PH - Ui.S(10) - noteH, PW - Ui.S(24), noteH);
+            _cEquipNote.SetBounds(Ui.S(12), PH - Ui.S(8) - noteH, PW - Ui.S(24), noteH);
         }
 
         private void LayoutArtesPane(int PW, int PH)
@@ -741,33 +816,43 @@ namespace TOAHEX
                 _cArteNone.SetBounds(abX, arteBtnY, w, Ui.S(28));
             }
 
-            // 右：使用次数（宽度/高度受限时由 2 列自动切 3 列，行距自适应）
+            // 右：使用次数（自适应 2 列/1 列，并放进可滚动面板，保证任何尺寸下名称完整）
             int rx = leftW2 + Ui.S(24);
-            int rw2 = PW - rx - Ui.S(18);
+            int rw2 = PW - rx - Ui.S(16);
             _cArteUsageCap.SetBounds(rx, Ui.S(12), Ui.S(140), Ui.S(18));
-            int cols = PH < Ui.S(392) ? 3 : 2;
-            int rows = (25 + cols - 1) / cols;
-            int colGap = Ui.S(10);
-            int colW = (rw2 - colGap * (cols - 1)) / cols;
-            int rowH = Math.Min(Ui.S(28), Math.Max(Ui.S(21), (PH - Ui.S(42) - Ui.S(4)) / rows));
-            bool smallFont = colW < Ui.S(150);
-            int fw = Math.Min(Ui.S(54), Math.Max(Ui.S(40), colW - Ui.S(58)));
-            int fh = Math.Min(Ui.S(26), rowH - Ui.S(1));
-            for (int i = 0; i < 25; i++)
+            if (_cArteUsageScroll != null)
             {
-                int col = i / rows, row = i % rows;
-                int x = rx + col * (colW + colGap);
-                int y = Ui.S(40) + row * rowH;
-                var lbl = lblArteUsage[i];
-                var pnl = _cArteUsagePanels[i];
-                lbl.Font = Ui.Font(smallFont ? 10.5f : 12f, false);
-                lbl.SetBounds(x, y, colW - fw - Ui.S(3), rowH - Ui.S(1));
-                bool hasText = !string.IsNullOrEmpty(lbl.Text);
-                pnl.Visible = hasText;
-                pnl.SetBounds(x + colW - fw, y + Ui.S(1), fw, fh);
-                var num = FindNumberInHost(pnl);
-                if (num != null) num.Font = Ui.Font(smallFont ? 10f : 12f, true, true);
-                PlaceNumberInHost(pnl, num, Ui.S(5), Ui.S(3));
+                int sy = Ui.S(38);
+                _cArteUsageScroll.SetBounds(rx, sy, rw2, Math.Max(Ui.S(56), PH - sy - Ui.S(4)));
+                _cArteUsageScroll.AutoScrollMinSize = Size.Empty;
+                int viewH = _cArteUsageScroll.ClientSize.Height;
+                int innerW = Math.Max(Ui.S(100), rw2 - Ui.S(22));   // 预留竖滚动条宽度，避免横向滚动
+                int cols = innerW >= Ui.S(280) ? 2 : 1;
+                int rows = (25 + cols - 1) / cols;
+                int colGap = Ui.S(8);
+                int colW = (innerW - colGap * (cols - 1)) / cols;
+                int rowH = cols == 1
+                    ? Ui.S(26)
+                    : Math.Max(Ui.S(20), Math.Min(Ui.S(26), viewH / Math.Max(1, rows)));
+                int contentH = rows * rowH + Ui.S(4);
+                if (contentH > viewH) _cArteUsageScroll.AutoScrollMinSize = new Size(0, contentH);
+                int fw = Math.Min(Ui.S(48), Math.Max(Ui.S(38), colW - Ui.S(56)));
+                int fh = Math.Min(Ui.S(24), rowH - Ui.S(2));
+                for (int i = 0; i < 25; i++)
+                {
+                    int col = i / rows, row = i % rows;
+                    int x = col * (colW + colGap);
+                    int y = row * rowH;
+                    var lbl = lblArteUsage[i];
+                    var pnl = _cArteUsagePanels[i];
+                    lbl.SetBounds(x, y, colW - fw - Ui.S(3), rowH - Ui.S(1));
+                    bool hasText = !string.IsNullOrEmpty(lbl.Text);
+                    pnl.Visible = hasText;
+                    pnl.SetBounds(x + colW - fw, y + Ui.S(1), fw, fh);
+                    var num = FindNumberInHost(pnl);
+                    PlaceNumberInHost(pnl, num, Ui.S(5), Ui.S(3));
+                }
+                FitArteUsageLabels();
             }
         }
 
@@ -804,6 +889,139 @@ namespace TOAHEX
             _cTitleLine.SetBounds(Ui.S(18) + Ui.S(152), Ui.S(23), Math.Max(10, PW - Ui.S(36) - Ui.S(152) - titleAllW - 8), 1);
             btnTitleOpenAll.SetBounds(PW - Ui.S(18) - titleAllW, Ui.S(8), titleAllW, Ui.S(30));
             clbTitles.SetBounds(Ui.S(12), Ui.S(44), PW - Ui.S(24), Math.Max(Ui.S(80), PH - Ui.S(44) - Ui.S(10)));
+        }
+
+        private void BuildRadarPane()
+        {
+            // 不再单独占一个选项卡：作为属性页内的覆盖层，从「属性雷达」按钮跳转进入
+            _cRadarPane = new Panel { BackColor = Color.White, Visible = false };
+            _cStatsPane.Controls.Add(_cRadarPane);
+            _cRadarInfo = new UiRadarInfoPanel { BackColor = Color.White };
+            _cRadarPane.Controls.Add(_cRadarInfo);
+            _cRadarChart = new UiRadarChart { BackColor = Color.White };
+            _cRadarChart.ValueChanging += OnRadarValueDragged;
+            _cRadarChart.DragCompleted += () => { try { RefreshRadarPane(); } catch { } };
+            _cRadarPane.Controls.Add(_cRadarChart);
+            _cRadarBackBtn = new UiButton
+            {
+                Text = LangText("返回属性", "基本値に戻る"),
+                Kind = UiButtonKind.Soft,
+                BackColor = Color.White,
+                Font = Ui.Font(11.5f, true),
+            };
+            _cRadarBackBtn.Click += (s, e) => ShowRadarView(false);
+            _cRadarPane.Controls.Add(_cRadarBackBtn);
+            _cRadarBackBtn.BringToFront();
+            _cRadarPane.BringToFront();
+        }
+
+        private void ShowRadarView(bool show)
+        {
+            if (_cRadarPane == null) return;
+            _cRadarVisible = show;
+            _cRadarPane.Visible = show;
+            if (show)
+            {
+                _cRadarPane.BringToFront();
+                RefreshRadarPane();
+            }
+        }
+
+        /// <summary>拖动雷达顶点：写回原有数值控件，复用既有的存档写入与联动刷新。</summary>
+        private void OnRadarValueDragged(int axis, long value)
+        {
+            if (_loading || _saveData == null || _saveData.Type != SaveType.ToaXxx) return;
+            NumericUpDown ctrl = null;
+            switch (axis)
+            {
+                case 0: ctrl = numBasePATK; break;
+                case 1: ctrl = numBasePDEF; break;
+                case 2: ctrl = numBaseFATK; break;
+                case 3: ctrl = numBaseFDEF; break;
+                case 4: ctrl = numBaseAGI; break;
+                case 5: ctrl = numGrowthPoints; break;
+            }
+            if (ctrl == null) return;
+            decimal v = value;
+            if (v < ctrl.Minimum) v = ctrl.Minimum;
+            if (v > ctrl.Maximum) v = ctrl.Maximum;
+            if (ctrl.Value != v) ctrl.Value = v;
+            try { RefreshCharacterSummary(); } catch { }
+        }
+
+        private void LayoutRadarPane(int PW, int PH)
+        {
+            if (_cRadarPane != null) _cRadarPane.SetBounds(0, 0, PW, PH);
+            int infoW = Math.Min(Ui.S(238), Math.Max(Ui.S(190), PW * 34 / 100));
+            int padX = Ui.S(18);
+            int padY = Ui.S(16);
+            if (_cRadarInfo != null)
+                _cRadarInfo.SetBounds(padX, padY, infoW, Math.Max(Ui.S(160), PH - padY - Ui.S(10)));
+            if (_cRadarChart != null)
+            {
+                int cx = padX + infoW + Ui.S(12);
+                int cw = Math.Max(Ui.S(200), PW - cx - padX);
+                _cRadarChart.SetBounds(cx, Ui.S(22), cw, Math.Max(Ui.S(200), PH - Ui.S(28)));
+            }
+            if (_cRadarBackBtn != null)
+            {
+                int bw = Math.Max(Ui.S(82), _cRadarBackBtn.PreferredWidth(18));
+                _cRadarBackBtn.SetBounds(PW - padX - bw, Ui.S(8), bw, Ui.S(30));
+                _cRadarBackBtn.BringToFront();
+            }
+        }
+
+        /// <summary>刷新能力雷达页：读取游戏状态界面同源的六项能力（物攻/物防/谱攻/谱防/敏捷/成长）与当前响律符。</summary>
+        private void RefreshRadarPane()
+        {
+            if (_cRadarChart == null || _cRadarInfo == null) return;
+            string[] names =
+            {
+                Lang.T("物攻", "物攻"), Lang.T("物防", "物防"), Lang.T("谱攻", "譜攻"),
+                Lang.T("谱防", "譜防"), Lang.T("敏捷", "敏捷"), Lang.T("成长", "成長")
+            };
+            long[] totals = new long[6];
+            long[] bases = new long[6];
+            long[] bonuses = new long[6];
+            int coreId = 0;
+            bool has = _saveData != null && _saveData.Type == SaveType.ToaXxx;
+            if (has)
+            {
+                int ci = cmbCharSelect != null ? cmbCharSelect.SelectedIndex + 1 : 1;
+                if (ci < 1 || ci > 7) ci = 1;
+                int b = _saveData.GetCharBaseOffset(ci);
+                if (b != 0)
+                {
+                    try
+                    {
+                        long patk = _saveData.ReadU32(b + SaveOffsets.CHAR_BASE_PATK);
+                        long pdef = _saveData.ReadU32(b + SaveOffsets.CHAR_BASE_PDEF);
+                        long fatk = _saveData.ReadU32(b + SaveOffsets.CHAR_BASE_FATK);
+                        long fdef = _saveData.ReadU32(b + SaveOffsets.CHAR_BASE_FDEF);
+                        long agi = _saveData.ReadU32(b + SaveOffsets.CHAR_BASE_AGI);
+                        long growth = _saveData.ReadU16(b + SaveOffsets.CHAR_GROWTH_POINTS);
+                        long bPatk = _saveData.ReadU16(b + SaveOffsets.CHAR_STAT_BONUS_PATK);
+                        long bPdef = _saveData.ReadU16(b + SaveOffsets.CHAR_STAT_BONUS_PDEF);
+                        long bFatk = _saveData.ReadU16(b + SaveOffsets.CHAR_STAT_BONUS_FATK);
+                        long bFdef = _saveData.ReadU16(b + SaveOffsets.CHAR_STAT_BONUS_FDEF);
+                        long bAgi = _saveData.ReadU16(b + SaveOffsets.CHAR_STAT_BONUS_AGI);
+                        totals = new[] { patk, pdef, fatk, fdef, agi, growth };
+                        bonuses = new[] { bPatk, bPdef, bFatk, bFdef, bAgi, 0L };
+                        for (int i = 0; i < 5; i++) bases[i] = Math.Max(0, totals[i] - bonuses[i]);
+                        bases[5] = growth;
+                        coreId = _saveData.ReadKyouritsufu(ci);
+                    }
+                    catch { }
+                }
+            }
+            string none = Lang.T("(无)", "(なし)");
+            string coreName = coreId > 0 ? KyouritsufuDatabase.GetName(coreId) : none;
+            if (string.IsNullOrEmpty(coreName)) coreName = none;
+            int ringIdx = (coreId >= 92 && coreId <= 121) ? (coreId - 92) % 4 : 2;
+            _cRadarChart.Editable = has;
+            _cRadarChart.SetData(names, totals, ringIdx);
+            _cRadarInfo.SetData(Lang.T("能力雷达", "能力レーダー"), Lang.T("当前响律符", "現在の響律符"),
+                coreName, names, bases, bonuses, has, Lang.T("拖动顶点可修改对应能力数值", "頂点をドラッグして能力値を変更"));
         }
 
         // ============================================================
@@ -877,6 +1095,7 @@ namespace TOAHEX
                 ReadCharTotals(charId, out hp, out tp, out patk, out pdef, out fatk, out fdef, out agi, out luck);
                 _cAbility.SetValues(hp, tp, patk, pdef, fatk, fdef, agi, luck);
             }
+            try { RefreshRadarPane(); } catch { }
             if (_cArtesPane != null && _cArtesPane.Visible) SyncArteUsageVisibility();
             UpdateRosterCards();
         }
