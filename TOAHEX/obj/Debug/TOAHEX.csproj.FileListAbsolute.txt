@@ -1,6 +1,0 @@
-C:\Users\Administrator\Desktop\SaveEdit\TOAHEX\bin\Debug\TOAHEX.exe
-C:\Users\Administrator\Desktop\SaveEdit\TOAHEX\bin\Debug\TOAHEX.pdb
-C:\Users\Administrator\Desktop\SaveEdit\TOAHEX\obj\Debug\TOAHEX.csproj.AssemblyReference.cache
-C:\Users\Administrator\Desktop\SaveEdit\TOAHEX\obj\Debug\TOAHEX.csproj.CoreCompileInputs.cache
-C:\Users\Administrator\Desktop\SaveEdit\TOAHEX\obj\Debug\TOAHEX.exe
-C:\Users\Administrator\Desktop\SaveEdit\TOAHEX\obj\Debug\TOAHEX.pdb
