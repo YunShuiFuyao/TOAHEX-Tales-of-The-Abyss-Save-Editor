@@ -27,6 +27,32 @@ namespace TOAHEX
 
         protected override void OnTextChanged(EventArgs e) { Invalidate(); base.OnTextChanged(e); }
 
+        /// <summary>
+        /// 按给定宽度计算完整显示 <see cref="Text"/> 所需的最小高度。
+        /// 与 OnPaint 使用相同的字号/内边距/折行标志，供布局按当前语言文字动态分配高度，避免长提示被裁掉最后一行。
+        /// </summary>
+        public int PreferredHeight(int width)
+        {
+            if (UseDashed || width <= 4) return 0;
+            string t = Text ?? "";
+            int tightH = NoteContentHeight(t, width, true);
+            if (tightH < Ui.S(46)) return tightH;
+            return Math.Max(Ui.S(46), NoteContentHeight(t, width, false));
+        }
+
+        private int NoteContentHeight(string text, int width, bool tight)
+        {
+            float top = tight ? Ui.SF(6) : Ui.SF(8);
+            float ix = tight ? Ui.SF(10) : Ui.SF(12);
+            var nf = tight ? Ui.Font(10f) : (Font ?? Ui.Font(11f));
+            // 与 OnPaint 的 tr（x=ix+20, width=Width-ix-24）取整后同一宽度量折行高度
+            int tw = Math.Max(20, (int)Math.Round(width - ix - Ui.SF(24)));
+            int th = string.IsNullOrEmpty(text) ? 0 : TextRenderer.MeasureText(text, nf, new Size(tw, int.MaxValue),
+                TextFormatFlags.Left | TextFormatFlags.Top | TextFormatFlags.WordBreak | TextFormatFlags.NoPrefix | TextFormatFlags.NoPadding).Height;
+            // +2px 余量：覆盖取整与字形下伸部差异，避免最后一行贴边被裁
+            return (int)Math.Ceiling(top + th + Ui.SF(4)) + 2;
+        }
+
         protected override void OnPaint(PaintEventArgs e)
         {
             var g = e.Graphics;

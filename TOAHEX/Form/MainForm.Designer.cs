@@ -386,7 +386,7 @@ namespace TOAHEX
             // 通关次数（该存档线累计通关数 0=未通关）：头块 0x90 + 主区 0x2298/0x2794 三副本同步写。
             // 必须沿用流式 ey 布局：固定 y 会与相邻行重叠（见上方难度行教训）
             var lblClearCountEdit = new Label();
-            lblClearCountEdit.Text = LangText("通关次数:", "クリア回数:");
+            lblClearCountEdit.Text = LangText("本档通关次数:", "このセーブのクリア回数:");
             lblClearCountEdit.Location = new Point(10, ey + 2);
             lblClearCountEdit.Size = new Size(80, 18);
             grpEdit.Controls.Add(lblClearCountEdit);
@@ -508,14 +508,14 @@ namespace TOAHEX
 
             this.chkCCore = new UiSwitch();
             // 只显示中文名「响律符」，不再夹带日文 C·コア（译名走词典：EN=Capacity Core / JP=響律符）
-            this.chkCCore.Text = LangText("响律符", "響律符");
+            this.chkCCore.Text = LangText("响律符系统", "響律符");
             this.chkCCore.Location = new Point(12, 20);
             this.chkCCore.Size = new Size(150, 20);
             this.chkCCore.CheckedChanged += new System.EventHandler(this.chkCCore_CheckedChanged);
             grpFeatureFlags.Controls.Add(this.chkCCore);
 
             this.chkFSChamber = new UiSwitch();
-            this.chkFSChamber.Text = LangText("音素质点嵌石", "FSチャンバー");
+            this.chkFSChamber.Text = LangText("谱石系统（FS Chamber）", "FSチャンバー");
             this.chkFSChamber.Location = new Point(170, 20);
             this.chkFSChamber.Size = new Size(180, 20);
             this.chkFSChamber.CheckedChanged += new System.EventHandler(this.chkFSChamber_CheckedChanged);
@@ -586,7 +586,7 @@ namespace TOAHEX
             grpTools.Controls.Add(this.btnAllCookingMax);
 
             this.btnAllItemsMax = new UiButton();
-            this.btnAllItemsMax.Text = LangText("所有道具全满", "全アイテム最大");
+            this.btnAllItemsMax.Text = LangText("所有道具补至上限", "全アイテムを上限まで補充");
             this.btnAllItemsMax.Location = new Point(12, 110);
             this.btnAllItemsMax.Size = new Size(170, 24);
             this.btnAllItemsMax.Click += new EventHandler(this.btnAllItemsMax_Click);
@@ -1220,7 +1220,7 @@ namespace TOAHEX
             this.tabSystem.Controls.Add(grpBattle);
 
             int by = 22;
-            this.numToasysClearCount = AddNumericRow(grpBattle, LangText("通关次数:", "クリア回数:"), 12, ref by, 0, 9999);
+            this.numToasysClearCount = AddNumericRow(grpBattle, LangText("累计通关次数（系统）:", "累計クリア回数（システム）:"), 12, ref by, 0, 9999);
             this.numToasysClearCount.ValueChanged += new System.EventHandler(this.numToasysClearCount_ValueChanged);
             this.numToasysEscape = AddNumericRow(grpBattle, LangText("逃跑次数:", "逃走回数:"), 12, ref by, 0, 4294967295);
             this.numToasysEscape.ValueChanged += new System.EventHandler(this.numToasysEscape_ValueChanged);
@@ -1366,21 +1366,21 @@ namespace TOAHEX
             this.tabItems.Controls.Add(this.cmbItemCategory);
 
             this.btnGetAllItems = new UiButton();
-            this.btnGetAllItems.Text = LangText("全道具获得", "全アイテム獲得");
+            this.btnGetAllItems.Text = LangText("补齐缺失道具(×1)", "未所持を補充(×1)");
             this.btnGetAllItems.Location = new Point(360, 6);
             this.btnGetAllItems.Size = new Size(110, 22);
             this.btnGetAllItems.Click += new System.EventHandler(this.btnGetAllItems_Click);
             this.tabItems.Controls.Add(this.btnGetAllItems);
 
             this.btnGetCategoryItems = new UiButton();
-            this.btnGetCategoryItems.Text = LangText("当前类别全获得", "カテゴリ全獲得");
+            this.btnGetCategoryItems.Text = LangText("补齐本类缺失(×1)", "この分類の未所持を補充(×1)");
             this.btnGetCategoryItems.Location = new Point(478, 6);
             this.btnGetCategoryItems.Size = new Size(120, 22);
             this.btnGetCategoryItems.Click += new System.EventHandler(this.btnGetCategoryItems_Click);
             this.tabItems.Controls.Add(this.btnGetCategoryItems);
 
             this.btnSaveBagState = new UiButton();
-            this.btnSaveBagState.Text = LangText("保存当前背包", "現在のバッグを保存");
+            this.btnSaveBagState.Text = LangText("应用背包修改", "バッグ変更を適用");
             this.btnSaveBagState.Location = new Point(606, 6);
             this.btnSaveBagState.Size = new Size(120, 22);
             this.btnSaveBagState.Click += new System.EventHandler(this.btnSaveBagState_Click);
@@ -1803,7 +1803,7 @@ namespace TOAHEX
             tabMainJump.Controls.Add(this.lblStoryTargetInfo);
 
             this.btnStoryJump = new UiButton();
-            this.btnStoryJump.Text = LangText("跳转（地图+事件）", "ジャンプ(マップ+イベント)");
+            this.btnStoryJump.Text = LangText("跳转（地图+事件+flag+附加）", "ジャンプ(マップ+イベント+flag+追加効果)");
             this.btnStoryJump.Location = new Point(66, 300);
             this.btnStoryJump.Size = new Size(200, 30);
             this.btnStoryJump.Enabled = false;
@@ -1925,7 +1925,7 @@ namespace TOAHEX
             this._gradeEffects = gradeEffects;
 
             var grpEffects = new GroupBox();
-            grpEffects.Text = LangText("GRADE 商店效果（游戏内购买 100G=商店价×1，购买/退款边界 bit0..27）", "GRADEショップ効果");
+            grpEffects.Text = LangText("GRADE 商店效果（勾选=已购买，bit0..28）", "GRADEショップ効果（チェック=購入済み、bit0..28）");
             grpEffects.Location = new Point(8, 66);
             grpEffects.Size = new Size(744, 282);
 
@@ -1962,9 +1962,9 @@ namespace TOAHEX
 
             var lblGradeNote = new Label();
             lblGradeNote.Text = LangText(
-                "说明：勾选项=已购买该 GRADE 商店效果（写入存档 0xABA8 位图，游戏内效果即时生效）；费用为游戏内商店价（GRADE 点）。\n" +
+                "说明：勾选项=已购买该 GRADE 商店效果（只写存档 0xABA8 位图，效果在下一周目继承开始时生效，当前周目立即改动不会立即体现）；费用为游戏内商店价（GRADE 点）。\n" +
                 "bit28「通关时间输出」在 3DS 版商店中从未出售（购买循环 i<28），仅供存档完整性保留。",
-                "説明：チェック=購入済み効果（セーブ 0xABA8 ビットマップに書込）；費用はショップ価格（GRADE点）。\n" +
+                "説明：チェック=購入済み効果（セーブ 0xABA8 ビットマップのみ書込。効果は次周回の引継ぎ開始時に反映され、現在の周回には即時反映されません）。費用はショップ価格（GRADE点）。\n" +
                 "bit28 は本編ショップで販売されない（購入ループ i<28）。");
             lblGradeNote.Location = new Point(8, 392);
             lblGradeNote.Size = new Size(744, 46);
@@ -1999,14 +1999,14 @@ namespace TOAHEX
             tabSideEdit.Controls.Add(this.txtSideSearch);
 
             this.btnSideAllDone = new UiButton();
-            this.btnSideAllDone.Text = LangText("全部完成", "全部完了");
+            this.btnSideAllDone.Text = LangText("全部标记完成", "全て完了に");
             this.btnSideAllDone.Location = new Point(212, 26);
             this.btnSideAllDone.Size = new Size(80, 24);
             this.btnSideAllDone.Click += new System.EventHandler(this.btnSideAllDone_Click);
             tabSideEdit.Controls.Add(this.btnSideAllDone);
 
             this.btnSideAllReset = new UiButton();
-            this.btnSideAllReset.Text = LangText("全部重置", "全部リセット");
+            this.btnSideAllReset.Text = LangText("清空完成标记", "完了マークを全消去");
             this.btnSideAllReset.Location = new Point(296, 26);
             this.btnSideAllReset.Size = new Size(80, 24);
             this.btnSideAllReset.Click += new System.EventHandler(this.btnSideAllReset_Click);

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.IO;
@@ -25,6 +25,8 @@ namespace TOAHEX
 
         // ---------------- 全局页 ----------------
         private UiCard _gLeft, _gEditCard, _gPartyCard, _gQuickCard;
+        private UiPager _gPager;
+        private int _gPage;
         private UiCharHeader _gHeader;
         private Label _gSecInfo, _gSecFlags, _gEditTitle, _gEditHint, _gPartyTitle, _gQuickTitle, _gQuickHint, _gLeaderCap;
         private Panel _gLineInfo, _gLineFlags, _gLineEdit, _gLineParty, _gLineQuick;
@@ -124,13 +126,10 @@ namespace TOAHEX
                 }
             }
             catch { }
-            this.MinimumSize = new Size(Ui.S(1090), Ui.S(680));
-            this.Load += (s, e) =>
-            {
-                // 最小尺寸按「客户区 1090×652 逻辑像素 + 非客户区」计算（含标题栏/边框）
-                var nc = this.Size - this.ClientSize;
-                this.MinimumSize = new Size(Ui.S(1090) + nc.Width, Ui.S(664) + nc.Height);
-            };
+            this.MinimumSize = UiSettings.CompactResizeEnabled
+                ? new Size(Ui.S(UiSettings.CompactMinClientW), Ui.S(UiSettings.CompactMinClientH + 20))
+                : new Size(Ui.S(1090), Ui.S(680));
+            this.Load += (s, e) => { try { ApplyWindowMinSize(); } catch { } };
             this.DoubleBuffered = true;
             this.SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint, true);
 
@@ -146,6 +145,21 @@ namespace TOAHEX
                 menuTools.DropDownItems.Add(menuHelpAbout);
             }
             menuHelpAbout.Text = LangText("关于 TOAHEX…", "バージョン情報…");
+            // 工具菜单里的可选实验功能：允许窗口缩到 640×480 并启用紧凑翻页布局（默认关闭）
+            menuToolsCompactResize = new ToolStripMenuItem
+            {
+                Name = "menuToolsCompactResize",
+                CheckOnClick = true,
+                Checked = UiSettings.CompactResizeEnabled,
+                Text = LangText("允许小窗口紧凑布局", "小ウィンドウ表示を許可"),
+            };
+            menuToolsCompactResize.Click += (s, e) => OnCompactResizeToggle(menuToolsCompactResize.Checked);
+            if (!menuTools.DropDownItems.Contains(menuToolsCompactResize))
+            {
+                int compactIdx = _sepToolAbout != null ? menuTools.DropDownItems.IndexOf(_sepToolAbout) : -1;
+                if (compactIdx >= 0) menuTools.DropDownItems.Insert(compactIdx, menuToolsCompactResize);
+                else menuTools.DropDownItems.Add(menuToolsCompactResize);
+            }
             // 菜单栏隐藏后快捷键由 MainForm_KeyDown 统一处理，这里仅登记显示文本（浮层右侧显示）
             menuFileOpen.ShortcutKeyDisplayString = "Ctrl+O";
             menuFileSave.ShortcutKeyDisplayString = "Ctrl+S";
@@ -261,7 +275,6 @@ namespace TOAHEX
             this.FormClosed += (s, e) =>
             {
                 try { Application.RemoveMessageFilter(_gEditClickFilter); } catch { }
-                CloseStartupCover();
             };
 
             this.Resize += (s, e) => { if (IsHandleCreated) LayoutShell(); };
@@ -274,9 +287,6 @@ namespace TOAHEX
                     try { if (tabControl != null) tabControl.CreateControl(); } catch { }
                     LayoutShell();
                     _initialLayoutDone = true;
-                    // 启动遮罩：窗口首次显示时由统一的 Paper 色遮罩顶替尚未画完的客户区，
-                    // 等主窗口所有子控件完成首帧绘制后再柔和淡出，彻底消除空白/逐块露出的闪烁。
-                    ShowStartupCover();
                 }
                 catch { }
             };
@@ -287,7 +297,6 @@ namespace TOAHEX
                     try { LayoutShell(); } catch { }
                     _initialLayoutDone = true;
                 }
-                BeginStartupCoverFade();
 #if DEBUG
                 StartDialogShotIfRequested();
                 StartUiTourIfRequested();
@@ -303,91 +312,6 @@ namespace TOAHEX
         private bool _uiReady, _initialLayoutDone;
         private Rectangle _tabBaseBounds;
         private int _lastTabIdx = -1, _lastTabCount = -1;
-        // ---------------- 启动遮罩（首帧未完成绘制前遮盖客户区） ----------------
-        private Form _startupCover;
-        private int _startupCoverSeq;
-
-        private sealed class StartupCoverForm : Form
-        {
-            public StartupCoverForm(Rectangle screenBounds)
-            {
-                AllowTransparency = true;
-                FormBorderStyle = FormBorderStyle.None;
-                ShowInTaskbar = false;
-                StartPosition = FormStartPosition.Manual;
-                Bounds = screenBounds;
-                TopMost = true;
-                BackColor = Ui.Paper;
-                DoubleBuffered = true;
-                SetStyle(ControlStyles.OptimizedDoubleBuffer | ControlStyles.AllPaintingInWmPaint | ControlStyles.UserPaint, true);
-            }
-            protected override bool ShowWithoutActivation { get { return true; } }
-            protected override CreateParams CreateParams
-            {
-                get
-                {
-                    var cp = base.CreateParams;
-                    cp.ExStyle |= 0x08000000 | 0x00000080 | 0x00000020; // NOACTIVATE | TOOLWINDOW | TRANSPARENT
-                    return cp;
-                }
-            }
-            protected override void OnPaintBackground(PaintEventArgs e)
-            {
-                using (var b = new SolidBrush(Ui.Paper)) e.Graphics.FillRectangle(b, ClientRectangle);
-            }
-            protected override void OnPaint(PaintEventArgs e) { }
-        }
-
-        private void ShowStartupCover()
-        {
-            if (!IsHandleCreated) return;
-            try
-            {
-                if (_startupCover != null) { try { _startupCover.Dispose(); } catch { } _startupCover = null; }
-                Rectangle sr = RectangleToScreen(ClientRectangle);
-                _startupCover = new StartupCoverForm(sr);
-                _startupCover.Show();
-                // 立即同步绘制遮罩，避免主窗口显示瞬间先露出默认白底再变 Paper 色
-                try { RedrawWindow(_startupCover.Handle, IntPtr.Zero, IntPtr.Zero, 0x0001 | 0x0100 | 0x0080); } catch { }
-            }
-            catch { _startupCover = null; }
-        }
-
-        /// <summary>主窗口显示后：强制完整绘制一次全部子控件（被遮罩挡住），随后遮罩淡出露出成品界面。</summary>
-        private void BeginStartupCoverFade()
-        {
-            if (_startupCover == null) return;
-            // 用顶层遮罩挡住主窗口，强制同步完成整窗（含所有子控件）首帧绘制
-            try { RedrawWindow(Handle, IntPtr.Zero, IntPtr.Zero, 0x0001 | 0x0100 | 0x0080); } catch { } // INVALIDATE|UPDATENOW|ALLCHILDREN
-            try
-            {
-                BeginInvoke(new Action(() =>
-                {
-                    if (_startupCover == null || _startupCover.IsDisposed) return;
-                    int seq = ++_startupCoverSeq;
-                    UiAnim.Run(160, prog =>
-                    {
-                        if (seq != _startupCoverSeq) return;
-                        if (_startupCover == null || _startupCover.IsDisposed) return;
-                        float t = (float)Math.Max(0.0, Math.Min(1.0, prog));
-                        try { _startupCover.Opacity = Math.Max(0.0, 1.0 - UiAnim.EaseOutCubic(t)); } catch { }
-                        if (prog >= 1.0) CloseStartupCover();
-                    });
-                }));
-            }
-            catch { CloseStartupCover(); }
-        }
-
-        private void CloseStartupCover()
-        {
-            _startupCoverSeq++;
-            if (_startupCover != null)
-            {
-                try { _startupCover.Hide(); _startupCover.Dispose(); } catch { }
-                _startupCover = null;
-            }
-        }
-
         // ---------------- Fluent 页面切换过渡（旧页轻淡出 + 新页轻微上滑落位） ----------------
         private Bitmap _pendingOldPageSnap;
         private Bitmap _pageFxOld;
@@ -1069,8 +993,6 @@ namespace TOAHEX
         private static extern bool PrintWindow(IntPtr hwnd, IntPtr hdcBlt, uint nFlags);
         [System.Runtime.InteropServices.DllImport("user32.dll")]
         private static extern IntPtr SendMessage(IntPtr hWnd, int msg, IntPtr wParam, IntPtr lParam);
-        [System.Runtime.InteropServices.DllImport("user32.dll")]
-        private static extern bool RedrawWindow(IntPtr hWnd, IntPtr lprcUpdate, IntPtr hrgnUpdate, uint flags);
 
         /// <summary>抓取指定控件客户区画面快照（PrintWindow 渲染，不受遮挡/屏幕缩放影响；用于窗口缩放动画与页面切换过渡缓存）。</summary>
         private Bitmap CaptureControlSnapshot(Control target)
@@ -1236,6 +1158,43 @@ namespace TOAHEX
             if (_topBar == null) return;
             int W = _topBar.Width, h = _topBar.Height;
             if (W < 300) return;
+            if (UiSettings.CompactResizeEnabled && W < Ui.S(1100))
+            {
+                // 紧凑顶栏：隐藏 Logo/存档徽标，导航改为单页翻页条，按钮收紧内边距
+                _topBar.CompactMode = true;
+                _navStrip.CompactMode = true;
+                _topBar.SetChip("", 0);
+                _topBar.ChipRect = Rectangle.Empty;
+                int navW = Ui.S(168);
+                int navX = Ui.S(10);
+                _navStrip.SetBounds(navX, (h - Ui.S(38)) / 2, navW, Ui.S(38));
+                _navStrip.Invalidate();
+                var fG = Ui.Font(12f, false);
+                var fA = Ui.Font(12f, true);
+                int wO = Ui.TextWidth(_tbOpen.Text ?? "", fG) + Ui.S(20);
+                int wSv = Ui.TextWidth(_tbSave.Text ?? "", fA) + Ui.S(20);
+                int wSA = Ui.TextWidth(_tbSaveAs.Text ?? "", fG) + Ui.S(22);
+                int wT = Ui.TextWidth(_tbTools.Text ?? "", fG) + Ui.S(26);
+                int wL = Ui.TextWidth(_tbLang.Text ?? "", fG) + Ui.S(26);
+                int cby = (h - Ui.S(32)) / 2;
+                int cx = navX + navW + Ui.S(6);
+                _tbOpen.Font = fG; _tbOpen.SetBounds(cx, cby, wO, Ui.S(32)); cx += wO + Ui.S(2);
+                _tbSave.Font = fA; _tbSave.SetBounds(cx, cby, wSv, Ui.S(32)); cx += wSv + Ui.S(4);
+                _tbSaveAs.Font = fG; _tbSaveAs.SetBounds(cx, cby, wSA, Ui.S(32)); cx += wSA + Ui.S(4);
+                if (_topBarSep == null)
+                {
+                    _topBarSep = new Panel { BackColor = Color.FromArgb(36, 255, 255, 255), Width = 1, Height = Ui.S(16) };
+                    _topBar.Controls.Add(_topBarSep);
+                }
+                _topBarSep.SetBounds(cx, (h - Ui.S(16)) / 2, 1, Ui.S(16));
+                cx += Ui.S(5);
+                _tbTools.Font = fG; _tbTools.SetBounds(cx, cby, wT, Ui.S(32));
+                _tbLang.Font = fG; _tbLang.SetBounds(W - Ui.S(8) - wL, cby, wL, Ui.S(32));
+                _topBar.Invalidate();
+                return;
+            }
+            _topBar.CompactMode = false;
+            _navStrip.CompactMode = false;
             var fGhost = Ui.Font(13f, false);
             var fAccent = Ui.Font(13f, true);
             int wOpen = Ui.TextWidth(_tbOpen.Text ?? "", fGhost) + Ui.S(34);
@@ -1314,6 +1273,7 @@ namespace TOAHEX
         private Panel _topBarSep;
         private string _chipText;
         private int _chipState;
+        private ToolStripMenuItem menuToolsCompactResize;
 
         private void PlaceTopBtn(UiButton b, ref int x, int y, int w)
         {
@@ -1328,6 +1288,72 @@ namespace TOAHEX
             {
                 string f = Environment.GetEnvironmentVariable("TOAHEX_UI_DEBUG");
                 if (!string.IsNullOrEmpty(f)) File.AppendAllText(f, msg + "\r\n");
+            }
+            catch { }
+        }
+
+        /// <summary>
+        /// 把铺满 UiCard 的白色子面板（选项卡条/内容宿主）裁成圆角内区：
+        /// 比卡片自身 14px 圆角内缩 2px、底部多留 4px 给 1px 描边与底边阴影，
+        /// 避免矩形白底把圆角卡片盖成直角；裁口下面仍是同色卡片白底，不会露缝。
+        /// </summary>
+        /// <summary>小窗口/紧凑布局阈值（基于页面客户区逻辑像素；默认窗口约 1170×592 仍为宽布局）。</summary>
+        private const int CompactW = 1100;
+        private const int CompactH = 560;
+        private static bool IsCompactLayout(int w, int h)
+        {
+            if (!UiSettings.CompactResizeEnabled) return false;
+            return w < Ui.S(CompactW) || h < Ui.S(CompactH);
+        }
+
+        /// <summary>按工具菜单开关重算窗口最小尺寸；关闭时若窗口正处于小尺寸则拉回标准最小尺寸。</summary>
+        private void ApplyWindowMinSize()
+        {
+            if (IsDisposed || !IsHandleCreated) return;
+            int cw = Ui.S(UiSettings.CompactResizeEnabled ? UiSettings.CompactMinClientW : 1090);
+            int ch = Ui.S(UiSettings.CompactResizeEnabled ? UiSettings.CompactMinClientH : 664);
+            var nc = this.Size - this.ClientSize;
+            int mw = cw + Math.Max(0, nc.Width), mh = ch + Math.Max(0, nc.Height);
+            try { this.MinimumSize = new Size(mw, mh); } catch { }
+            if (Width < mw || Height < mh)
+            {
+                try { Size = new Size(Math.Max(Width, mw), Math.Max(Height, mh)); } catch { }
+            }
+        }
+
+        private void OnCompactResizeToggle(bool enabled)
+        {
+            UiSettings.SetCompactResizeEnabled(enabled);
+            ApplyWindowMinSize();
+            try { LayoutShell(); } catch { }
+            try { Invalidate(true); } catch { }
+            statusLabel.Text = enabled
+                ? LangText("已开启小窗口紧凑布局：窗口可缩至 640×480", "小ウィンドウ表示を有効化：640×480まで縮小可能")
+                : LangText("已关闭小窗口紧凑布局：已恢复标准最小窗口", "小ウィンドウ表示を無効化：標準の最小サイズに戻しました");
+        }
+
+        private static void ClipToCardInterior(Control child, bool tabsStrip = false)
+        {
+            if (child == null) return;
+            int w = child.Width, h = child.Height;
+            if (w <= 4 || h <= 4)
+            {
+                Region none = child.Region;
+                child.Region = null;
+                try { none?.Dispose(); } catch { }
+                return;
+            }
+            int side = Math.Max(1, Ui.S(2));
+            int top = Math.Max(1, Ui.S(2));
+            int bottom = tabsStrip ? 0 : Math.Max(2, Ui.S(4));
+            var rect = new RectangleF(side, top, w - side * 2, h - top - bottom);
+            if (rect.Width <= 2 || rect.Height <= 2) return;
+            Region old = child.Region;
+            try
+            {
+                using (var path = Ui.Round(rect, Ui.SF(10)))
+                    child.Region = new Region(path);
+                try { old?.Dispose(); } catch { }
             }
             catch { }
         }
@@ -1626,8 +1652,8 @@ namespace TOAHEX
             _gLineInfo = RLine(Ui.Hex("#EFEBE1"));
             _gLeft.Controls.Add(_gSecInfo); _gLeft.Controls.Add(_gLineInfo);
 
-            string[] keysCn = { "平台", "存档槽", "游戏版本", "当前难度", "队伍人数", "当前位置", "当前章节", "当前事件", "通关次数" };
-            string[] keysJp = { "プラットフォーム", "セーブ枠", "バージョン", "現在の難易度", "パーティ人数", "現在地", "現在の章", "現在のイベント", "クリア回数" };
+            string[] keysCn = { "平台", "存档槽", "游戏版本", "当前难度", "队伍人数", "当前位置", "推断章节:", "当前事件", "本档通关次数" };
+            string[] keysJp = { "プラットフォーム", "セーブ枠", "バージョン", "現在の難易度", "パーティ人数", "現在地", "推定章:", "現在のイベント", "このセーブのクリア回数" };
             for (int i = 0; i < 9; i++)
             {
                 _gKvKeys[i] = RLabel(LangText(keysCn[i], keysJp[i]), 12f, false, Ui.Hex("#6B7871"), Color.White);
@@ -1690,7 +1716,7 @@ namespace TOAHEX
                 new[] { "Grade", "Grade" },
                 new[] { "赌场筹码", "カジノチップ" },
                 new[] { "难度", "難易度" },
-                new[] { "通关次数", "クリア回数" },
+                new[] { "本档通关次数", "このセーブのクリア回数" },
             };
             UiNumberBox[] tileNums = { numGald, numPlayTime, numEncount, numHit, numGrade, numCasinoChips, null, numClearCount };
             _gTileCapCn = new string[8]; _gTileCapJp = new string[8];
@@ -1810,6 +1836,12 @@ namespace TOAHEX
             page.Controls.Add(cmbLeader); cmbLeader.Visible = false;
             foreach (var cb in cmbPartySlot) { page.Controls.Add(cb); cb.Visible = false; }
             foreach (var sel in _gSlotSelects) sel.Invalidate();
+
+            // 小窗口分区翻页：存档信息 / 可编辑数据 / 队伍编排 / 快捷修改
+            _gPager = new UiPager { Visible = false, BackColor = Ui.Paper };
+            _gPager.PageChanged += (s, e) => { _gPage = _gPager.PageIndex; LayoutGlobalPage(); };
+            page.Controls.Add(_gPager);
+            _gPager.BringToFront();
         }
 
         private void PaintPartySlot(Graphics g, RectangleF r, int idx, UiSelect sel)
@@ -1978,6 +2010,10 @@ namespace TOAHEX
             int W = tabGlobal.ClientSize.Width, H = tabGlobal.ClientSize.Height;
             UiLog("LayoutGlobalPage W=" + W + " H=" + H);
             if (W < 100 || H < 100) return;
+            if (IsCompactLayout(W, H)) { LayoutGlobalCompact(W, H); return; }
+            _gPager.Visible = false;
+            _gLeft.Visible = _gEditCard.Visible = _gPartyCard.Visible = _gQuickCard.Visible = true;
+            _gNoteLeft.Visible = true; _gSecFlags.Visible = true; _gLineFlags.Visible = true; _gFootHint.Visible = true;
             int padL = Ui.S(14), padT = Ui.S(12), padB = Ui.S(10), padR = Ui.S(14), gap = Ui.S(14);
             int leftW = Ui.S(384), leftH = H - padT - padB;
             _gLeft.SetBounds(padL, padT, leftW, leftH);
@@ -2100,6 +2136,151 @@ namespace TOAHEX
                 _gQuickBtns[i].SetBounds(gx + col * (cellW + Ui.S(8)), gy + row * (cellH + Ui.S(8)), cellW, cellH);
             }
             _gNoteLeft.Visible = true;
+        }
+
+        /// <summary>小窗口：全局页拆为「存档信息 / 可编辑数据 / 队伍编排 / 快捷修改」4 页，一次只显示一张满宽卡片。</summary>
+        private void LayoutGlobalCompact(int W, int H)
+        {
+            int pad = Ui.S(12);
+            int pagerH = Ui.S(34);
+            _gPager.Visible = true;
+            _gPager.Labels = new[]
+            {
+                LangText("存档信息", "セーブ情報"),
+                LangText("可编辑数据", "編集可能データ"),
+                LangText("队伍编排", "パーティ編成"),
+                LangText("快捷修改", "クイック編集"),
+            };
+            _gPager.PageCount = 4;
+            _gPager.PageIndex = _gPage = Math.Max(0, Math.Min(3, _gPage));
+            _gPager.SetBounds(pad, Ui.S(6), W - pad * 2, pagerH);
+            _gPager.BringToFront();
+            int top = Ui.S(6) + pagerH + Ui.S(6);
+            int areaY = top, areaW = W - pad * 2, areaH = Math.Max(Ui.S(120), H - top - Ui.S(8));
+            int page = _gPage;
+            _gLeft.Visible = page == 0;
+            _gEditCard.Visible = page == 1;
+            _gPartyCard.Visible = page == 2;
+            _gQuickCard.Visible = page == 3;
+            if (page == 0) { _gLeft.SetBounds(pad, areaY, areaW, areaH); LayoutGlobalLeftCompact(areaW, areaH); }
+            else if (page == 1) { _gEditCard.SetBounds(pad, areaY, areaW, areaH); LayoutGlobalEditCompact(areaW, areaH); }
+            else if (page == 2) { _gPartyCard.SetBounds(pad, areaY, areaW, areaH); LayoutGlobalPartyCompact(areaW, areaH); }
+            else { _gQuickCard.SetBounds(pad, areaY, areaW, areaH); LayoutGlobalQuickCompact(areaW, areaH); }
+        }
+
+        private void LayoutGlobalLeftCompact(int w, int h)
+        {
+            _gHeader.SetBounds(0, 0, w, Ui.S(84));
+            int ix = Ui.S(16), iw = Math.Max(Ui.S(120), w - Ui.S(32));
+            int footH = Ui.S(48);
+            int footTop = h - footH;
+            _gSecFlags.Visible = false; _gLineFlags.Visible = false;
+            _gNoteLeft.Visible = false; _gFootHint.Visible = false;
+            int y = Ui.S(92);
+            _gSecInfo.SetBounds(ix, y, Ui.S(120), Ui.S(18));
+            _gLineInfo.SetBounds(ix + Ui.S(72), y + Ui.S(9), Math.Max(10, iw - Ui.S(72)), 1);
+            y += Ui.S(24);
+            int colGap = Ui.S(12);
+            int colW = (iw - colGap) / 2;
+            int keyW = Math.Min(Ui.S(96), Math.Max(Ui.S(50), colW / 2));
+            int kvAvail = Math.Max(Ui.S(100), footTop - Ui.S(48) - y);
+            int kvH = Math.Max(Ui.S(20), Math.Min(Ui.S(28), kvAvail / 5));
+            for (int i = 0; i < 9; i++)
+            {
+                int col = i < 5 ? 0 : 1;
+                int row = i < 5 ? i : i - 5;
+                int x = ix + col * (colW + colGap);
+                int yy = y + row * kvH;
+                _gKvKeys[i].SetBounds(x, yy, keyW, kvH);
+                _gKvVals[i].SetBounds(x + keyW, yy, Math.Max(Ui.S(40), colW - keyW), kvH);
+            }
+            int togY = y + 5 * kvH + Ui.S(6);
+            int togH = Math.Max(Ui.S(22), Math.Min(Ui.S(30), footTop - togY - Ui.S(6)));
+            int togGap = Ui.S(8);
+            int tgW = Math.Max(Ui.S(90), (iw - togGap * 2) / 3);
+            if (togY + togH > footTop - Ui.S(2)) togY = Math.Max(y + 5 * kvH, footTop - Ui.S(2) - togH);
+            chkCCore.SetBounds(ix, togY, tgW, togH);
+            chkFSChamber.SetBounds(ix + tgW + togGap, togY, tgW, togH);
+            chkDropRate.SetBounds(ix + 2 * (tgW + togGap), togY, tgW, togH);
+
+            _gFootLine.SetBounds(0, footTop, w, 1);
+            int discW = Math.Max(Ui.S(58), _gBtnDiscard.PreferredWidth(22));
+            int saveW = Math.Max(Ui.S(108), _gBtnSave.PreferredWidth(24));
+            int btnY = footTop + Ui.S(7);
+            _gBtnSave.SetBounds(w - Ui.S(16) - saveW, btnY, saveW, Ui.S(34));
+            _gBtnDiscard.SetBounds(w - Ui.S(16) - saveW - Ui.S(8) - discW, btnY, discW, Ui.S(34));
+        }
+
+        private void LayoutGlobalEditCompact(int w, int h)
+        {
+            int px = Ui.S(16);
+            _gEditTitle.SetBounds(px, Ui.S(12), Ui.S(160), Ui.S(18));
+            int editTitleW = Math.Max(Ui.S(80), Ui.TextWidth(_gEditTitle.Text ?? "", _gEditTitle.Font) + Ui.S(12));
+            int editHintW = FitRightHint(_gEditHint, w - Ui.S(16) - (px + editTitleW + Ui.S(10)), Ui.S(120));
+            _gEditHint.SetBounds(w - Ui.S(16) - editHintW, Ui.S(14), editHintW, Ui.S(18));
+            _gLineEdit.SetBounds(px + Ui.S(96), Ui.S(22), Math.Max(10, w - px - Ui.S(16) - Ui.S(96)), 1);
+            int cols = w < Ui.S(560) ? 2 : 3;
+            int rows = Math.Max(1, (_gTiles.Count + cols - 1) / cols);
+            int top = Ui.S(44);
+            int cellH = Math.Max(Ui.S(58), Math.Min(Ui.S(98), (h - top - Ui.S(16) - (rows - 1) * Ui.S(8)) / rows));
+            int cellW = (w - px * 2 - (cols - 1) * Ui.S(8)) / cols;
+            for (int i = 0; i < _gTiles.Count; i++)
+            {
+                int col = i % cols, row = i / cols;
+                var tile = _gTiles[i];
+                int tx = px + col * (cellW + Ui.S(8));
+                int ty = top + row * (cellH + Ui.S(8));
+                tile.SetBounds(tx, ty, cellW, cellH);
+                if (tile == _gEditingTile) PlaceGlobalNumberEditor(tile);
+                if (tile.SelectCtl != null)
+                {
+                    tile.SelectCtl.SetBounds(Ui.S(8), Ui.S(28), Math.Max(Ui.S(50), cellW - Ui.S(20)),
+                        Math.Min(Ui.S(34), Math.Max(Ui.S(22), cellH - Ui.S(36))));
+                }
+            }
+        }
+
+        private void LayoutGlobalPartyCompact(int w, int h)
+        {
+            int px = Ui.S(16);
+            _gPartyTitle.SetBounds(px, Ui.S(12), Ui.S(120), Ui.S(18));
+            int selW = Ui.S(Math.Max(96, Ui.TextWidth(cmbLeader != null && cmbLeader.SelectedIndex >= 0 ? Convert.ToString(cmbLeader.SelectedItem) : "", Ui.Font(12f, true)) + 56));
+            int lcapW = Math.Max(Ui.S(28), Ui.TextWidth(_gLeaderCap.Text ?? "", _gLeaderCap.Font) + Ui.S(10));
+            _gLeaderSelect.SetBounds(w - Ui.S(16) - selW, Ui.S(8), selW, Ui.S(28));
+            _gLeaderCap.SetBounds(w - Ui.S(16) - selW - Ui.S(7) - lcapW, Ui.S(9), lcapW, Ui.S(26));
+            _gLineParty.SetBounds(px + Ui.S(74), Ui.S(22),
+                Math.Max(10, w - px - Ui.S(16) - Ui.S(74) - (selW + lcapW + Ui.S(24))), 1);
+            int cols = 3, top = Ui.S(48);
+            int sw = (w - px * 2 - Ui.S(8) * (cols - 1)) / cols;
+            int sh = Math.Max(Ui.S(50), Math.Min(Ui.S(74), (h - top - Ui.S(16) - Ui.S(8)) / 2));
+            _gSlotCompact = true;
+            for (int i = 0; i < _gSlotSelects.Count && i < 6; i++)
+            {
+                int col = i % cols, row = i / cols;
+                _gSlotSelects[i].SetBounds(px + col * (sw + Ui.S(8)), top + row * (sh + Ui.S(8)), sw, sh);
+            }
+            _gSlotSelects[0].BackColor = Color.White;
+        }
+
+        private void LayoutGlobalQuickCompact(int w, int h)
+        {
+            int px = Ui.S(16);
+            _gQuickTitle.SetBounds(px, Ui.S(12), Ui.S(120), Ui.S(18));
+            int quickTitleW = Math.Max(Ui.S(80), Ui.TextWidth(_gQuickTitle.Text ?? "", _gQuickTitle.Font) + Ui.S(12));
+            int quickHintW = FitRightHint(_gQuickHint, w - Ui.S(16) - (px + quickTitleW + Ui.S(10)), Ui.S(120));
+            _gQuickHint.SetBounds(w - Ui.S(16) - quickHintW, Ui.S(13), quickHintW, Ui.S(18));
+            _gLineQuick.SetBounds(px + Ui.S(74), Ui.S(22),
+                Math.Max(10, w - px - Ui.S(16) - Ui.S(74) - (quickHintW + Ui.S(4))), 1);
+            int gx = px, gy = Ui.S(42);
+            int gw = w - px * 2, gh = Math.Max(Ui.S(120), h - gy - Ui.S(14));
+            int cols = 3, rows = 3;
+            int cellW = (gw - Ui.S(8) * (cols - 1)) / cols;
+            int cellH = (gh - Ui.S(8) * (rows - 1)) / rows;
+            for (int i = 0; i < _gQuickBtns.Count; i++)
+            {
+                int col = i % cols, row = i / cols;
+                _gQuickBtns[i].SetBounds(gx + col * (cellW + Ui.S(8)), gy + row * (cellH + Ui.S(8)), cellW, cellH);
+            }
         }
 
         /// <summary>右对齐提示文字：按文本宽度自适应；空间不足时逐级缩小字号，返回可用宽度。</summary>

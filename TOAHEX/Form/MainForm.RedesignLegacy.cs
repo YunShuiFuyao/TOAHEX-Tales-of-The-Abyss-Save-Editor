@@ -35,6 +35,12 @@ namespace TOAHEX
         private Label _stCap1, _stCap2, _stCap3, _stAbilTitle, _stHairItem;
         private UiTabStrip _stTabs;
         private Panel _stHost;
+        private UiPager _stPager;
+        private int _stPage;
+        private UiPager _grPager;
+        private int _grPage;
+        private UiPager _sysPager;
+        private int _sysPage;
         private readonly Panel[] _stPanes = new Panel[4];
         private UiSelect _stChapterSel, _stSidePageSel, _stSideOptionSel;
         private UiFieldPanel _stSearchField, _stSideSearchField;
@@ -179,6 +185,8 @@ namespace TOAHEX
         {
             int W = tabItems.ClientSize.Width, H = tabItems.ClientSize.Height;
             if (W < 100) return;
+            if (IsCompactLayout(W, H)) { LayoutItemsCompact(W, H); return; }
+            lblItemWheelHint.Visible = true;
             int pad = Ui.S(14);
             int toolH = Ui.S(102);
             _itToolCard.SetBounds(pad, Ui.S(12), W - pad * 2, toolH);
@@ -205,6 +213,35 @@ namespace TOAHEX
             _itSearchField.SetBounds(sfX, Ui.S(58), sfw, Ui.S(32));
             PlaceTextInHost(_itSearchField, txtItemSearch, Ui.S(10), Ui.S(8));
             dgvItems.SetBounds(Ui.S(10), Ui.S(8), _itGridCard.Width - Ui.S(14), _itGridCard.Height - Ui.S(18));
+        }
+
+        /// <summary>小窗口：背包工具条改为三行（分类 / 操作按钮 / 搜索），表格占其余高度。</summary>
+        private void LayoutItemsCompact(int W, int H)
+        {
+            int pad = Ui.S(10), toolH = Ui.S(138);
+            _itToolCard.SetBounds(pad, Ui.S(6), W - pad * 2, toolH);
+            int gy = Ui.S(6) + toolH + Ui.S(8);
+            _itGridCard.SetBounds(pad, gy, W - pad * 2, Math.Max(Ui.S(80), H - gy - Ui.S(8)));
+            int cx = Ui.S(14);
+            int itCatW = Math.Max(Ui.S(56), Ui.TextWidth(_itCatCap.Text ?? "", _itCatCap.Font) + Ui.S(6));
+            _itCatCap.SetBounds(cx, Ui.S(8), itCatW, Ui.S(32));
+            _itCatSelect.SetBounds(cx + itCatW + Ui.S(4), Ui.S(8), Ui.S(160), Ui.S(32));
+            int bh = Ui.S(30);
+            int bw1 = Math.Max(Ui.S(100), btnGetAllItems.PreferredWidth(16));
+            int bw2 = Math.Max(Ui.S(110), btnGetCategoryItems.PreferredWidth(16));
+            int bw3 = Math.Max(Ui.S(100), btnSaveBagState.PreferredWidth(16));
+            int bx = Ui.S(14);
+            btnGetAllItems.SetBounds(bx, Ui.S(46), bw1, bh); bx += bw1 + Ui.S(6);
+            btnGetCategoryItems.SetBounds(bx, Ui.S(46), bw2, bh); bx += bw2 + Ui.S(6);
+            btnSaveBagState.SetBounds(bx, Ui.S(46), bw3, bh);
+            lblItemWheelHint.Visible = false;
+            int sfw = Math.Max(Ui.S(140), Math.Min(Ui.S(240), _itToolCard.Width - Ui.S(230)));
+            int sfX = _itToolCard.Width - Ui.S(14) - sfw;
+            int itSearchW = Math.Max(Ui.S(36), Ui.TextWidth(_itSearchCap.Text ?? "", _itSearchCap.Font) + Ui.S(8));
+            _itSearchCap.SetBounds(sfX - itSearchW - Ui.S(4), Ui.S(84), itSearchW, Ui.S(30));
+            _itSearchField.SetBounds(sfX, Ui.S(84), sfw, Ui.S(30));
+            PlaceTextInHost(_itSearchField, txtItemSearch, Ui.S(10), Ui.S(8));
+            dgvItems.SetBounds(Ui.S(8), Ui.S(8), _itGridCard.Width - Ui.S(16), _itGridCard.Height - Ui.S(16));
         }
 
         // ============================================================
@@ -245,28 +282,74 @@ namespace TOAHEX
         {
             if (W < 100 || _fsGridCard == null) return;
             int pad = Ui.S(12);
-            int maxH = Ui.S(82);
+            int cardW = W - pad * 2;
+            int leftPad = Ui.S(14), rightPad = Ui.S(14);
+            int groupGap = Ui.S(12), minGroupGap = Ui.S(6);
+            int fieldNatW = Ui.S(66), fieldMinW = Ui.S(44);
+            int ctrlH = Ui.S(32);
+
+            // 按当前语言文字量取颜色标签宽度（英文 Yellow/Green 明显更宽）
+            var capW = new int[4];
+            int sumCap = 0;
+            for (int i = 0; i < 4; i++)
+            {
+                capW[i] = Math.Max(Ui.S(28), Ui.TextWidth(_fsMaxCaps[i].Text ?? "", _fsMaxCaps[i].Font) + Ui.S(4));
+                sumCap += capW[i];
+            }
+            int bwReset = Math.Max(Ui.S(92), btnFSAllReset.PreferredWidth(22));
+            int bwMax = Math.Max(Ui.S(92), btnFSAllMax.PreferredWidth(22));
+            int btnGap = Ui.S(8);
+            int btnsW = bwMax + btnGap + bwReset;
+
+            // 先给右侧按钮预留宽度，剩余空间排 4 组「标签+数字框」：
+            // 空间足够保持 66px 数字框 + 12px 组间距；不足时依次压缩组间距（≥6px）与数字框宽度（≥44px）。
+            int availForFields = cardW - leftPad - rightPad - btnsW - groupGap;
+            int baseFields = sumCap + 4 * Ui.S(2);
+            int fieldW = fieldNatW;
+            int gap = groupGap;
+            bool twoRows = false;
+            if (baseFields + 4 * fieldW + 3 * gap > availForFields)
+            {
+                gap = minGroupGap;
+                fieldW = Math.Max(fieldMinW, (availForFields - baseFields - 3 * gap) / 4);
+                if (baseFields + 4 * fieldW + 3 * gap > availForFields)
+                {
+                    // 极窄窗口：单行放不下 → 字段与按钮分两行，卡片增高，避免任何遮叠
+                    twoRows = true;
+                    fieldW = fieldNatW;
+                    gap = minGroupGap;
+                    int availFull = cardW - leftPad - rightPad;
+                    if (baseFields + 4 * fieldW + 3 * gap > availFull)
+                        fieldW = Math.Max(Ui.S(30), (availFull - baseFields - 3 * gap) / 4);
+                }
+                else
+                {
+                    int rest = availForFields - baseFields - 4 * fieldW;
+                    gap = Math.Max(minGroupGap, Math.Min(groupGap, rest / 3));
+                }
+            }
+
+            int maxH = twoRows ? Ui.S(82 + 40) : Ui.S(82);
             int maxY = H - Ui.S(4) - maxH;
             int gy = Ui.S(4);
-            _fsGridCard.SetBounds(pad, gy, W - pad * 2, maxY - gy - Ui.S(8));
-            _fsMaxCard.SetBounds(pad, maxY, W - pad * 2, maxH);
+            _fsGridCard.SetBounds(pad, gy, cardW, Math.Max(Ui.S(40), maxY - gy - Ui.S(8)));
+            _fsMaxCard.SetBounds(pad, maxY, cardW, maxH);
 
             dgvFSChamber.SetBounds(Ui.S(8), Ui.S(8), _fsGridCard.Width - Ui.S(16), _fsGridCard.Height - Ui.S(16));
 
             _fsMaxTitle.SetBounds(Ui.S(14), Ui.S(8), Ui.S(200), Ui.S(18));
-            int fsX = Ui.S(14);
+            int fsX = leftPad;
             for (int i = 0; i < 4; i++)
             {
-                int capW = Math.Max(Ui.S(28), Ui.TextWidth(_fsMaxCaps[i].Text ?? "", _fsMaxCaps[i].Font) + Ui.S(4));
-                _fsMaxCaps[i].SetBounds(fsX, Ui.S(36), capW, Ui.S(32));
-                _fsMaxFields[i].SetBounds(fsX + capW + Ui.S(2), Ui.S(36), Ui.S(66), Ui.S(32));
+                _fsMaxCaps[i].SetBounds(fsX, Ui.S(36), capW[i], ctrlH);
+                _fsMaxFields[i].SetBounds(fsX + capW[i] + Ui.S(2), Ui.S(36), fieldW, ctrlH);
                 PlaceNumberInHost(_fsMaxFields[i], numFSChamberMax[i], Ui.S(9), Ui.S(6));
-                fsX += capW + Ui.S(2) + Ui.S(66) + Ui.S(12);
+                fsX += capW[i] + Ui.S(2) + fieldW + gap;
             }
-            int bwReset = Math.Max(Ui.S(92), btnFSAllReset.PreferredWidth(22));
-            int bwMax = Math.Max(Ui.S(92), btnFSAllMax.PreferredWidth(22));
-            btnFSAllReset.SetBounds(_fsMaxCard.Width - Ui.S(14) - bwReset, Ui.S(28), bwReset, Ui.S(32));
-            btnFSAllMax.SetBounds(_fsMaxCard.Width - Ui.S(14) - bwReset - Ui.S(8) - bwMax, Ui.S(28), bwMax, Ui.S(32));
+            int btnY = twoRows ? Ui.S(36) + ctrlH + Ui.S(8) : Ui.S(28);
+            int btnX = twoRows ? leftPad : cardW - rightPad - btnsW;
+            btnFSAllMax.SetBounds(btnX, btnY, bwMax, ctrlH);
+            btnFSAllReset.SetBounds(btnX + bwMax + btnGap, btnY, bwReset, ctrlH);
         }
 
         // ============================================================
@@ -448,6 +531,10 @@ namespace TOAHEX
             BuildStorySidePane(sidePg, oldSideSummaryCap);
             BuildStoryCustomPane(customPg);
             BuildStoryRecordPane(recordPg);
+            _stPager = new UiPager { Visible = false, BackColor = Ui.Paper };
+            _stPager.PageChanged += (s, e) => { _stPage = _stPager.PageIndex; LayoutStoryPage(); };
+            page.Controls.Add(_stPager);
+            _stPager.BringToFront();
         }
 
         private Label MakeStatCard(UiCard card, Label capOld, Label valOld)
@@ -645,26 +732,44 @@ namespace TOAHEX
             btnStoryJumpNoEvent.SetBounds(Ui.S(62) + wSJump + Ui.S(10), PH - Ui.S(48), wSOnly, Ui.S(36));
 
             // ---- 支线 ----
-            lblSideDoneStatus.SetBounds(Ui.S(18), Ui.S(12), PW - Ui.S(36), Ui.S(22));
-            _stSidePageSel.SetBounds(Ui.S(18), Ui.S(44), Ui.S(116), Ui.S(32));
-            _stSideSearchField.SetBounds(Ui.S(144), Ui.S(44), Ui.S(180), Ui.S(32));
+            bool narrow = PW < Ui.S(900);
+            lblSideDoneStatus.SetBounds(Ui.S(18), Ui.S(10), PW - Ui.S(36), Ui.S(22));
+            int topRowY = narrow ? Ui.S(38) : Ui.S(44);
+            _stSidePageSel.SetBounds(Ui.S(18), topRowY, Ui.S(116), Ui.S(32));
+            int sfwSide = narrow ? Math.Max(Ui.S(140), Math.Min(Ui.S(180), PW - Ui.S(310))) : Ui.S(180);
+            _stSideSearchField.SetBounds(Ui.S(144), topRowY, sfwSide, Ui.S(32));
             PlaceTextInHost(_stSideSearchField, txtSideSearch, Ui.S(10), Ui.S(8));
             int by = Ui.S(44);
             int sWJump = Math.Max(Ui.S(220), btnSideJump.PreferredWidth(24));
             int sWToggle = Math.Max(Ui.S(120), btnSideToggleComplete.PreferredWidth(22));
             int sWReset = Math.Max(Ui.S(84), btnSideAllReset.PreferredWidth(22));
             int sWDone = Math.Max(Ui.S(84), btnSideAllDone.PreferredWidth(22));
-            int sRight = PW - Ui.S(18);
-            btnSideJump.SetBounds(sRight - sWJump, by, sWJump, Ui.S(32)); sRight -= sWJump + Ui.S(8);
-            btnSideToggleComplete.SetBounds(sRight - sWToggle, by, sWToggle, Ui.S(32)); sRight -= sWToggle + Ui.S(8);
-            btnSideAllReset.SetBounds(sRight - sWReset, by, sWReset, Ui.S(32)); sRight -= sWReset + Ui.S(8);
-            btnSideAllDone.SetBounds(sRight - sWDone, by, sWDone, Ui.S(32));
-            int listTop = Ui.S(90);
-            int listH2 = Math.Max(Ui.S(120), PH - listTop - Ui.S(12));
-            int qW = Math.Max(Ui.S(240), (PW - Ui.S(36) - Ui.S(18)) / 2);
+            int listTop;
+            if (narrow)
+            {
+                // 窄窗口：4 个操作按钮换到第二行，避免覆盖左侧下拉/搜索框
+                int bx2 = Ui.S(18), by2 = Ui.S(76);
+                btnSideAllDone.SetBounds(bx2, by2, sWDone, Ui.S(30)); bx2 += sWDone + Ui.S(6);
+                btnSideAllReset.SetBounds(bx2, by2, sWReset, Ui.S(30)); bx2 += sWReset + Ui.S(6);
+                btnSideToggleComplete.SetBounds(bx2, by2, sWToggle, Ui.S(30)); bx2 += sWToggle + Ui.S(6);
+                int jw = Math.Max(Ui.S(110), Math.Min(sWJump, PW - Ui.S(18) - bx2));
+                btnSideJump.SetBounds(bx2, by2, jw, Ui.S(30));
+                listTop = Ui.S(114);
+            }
+            else
+            {
+                int sRight = PW - Ui.S(18);
+                btnSideJump.SetBounds(sRight - sWJump, by, sWJump, Ui.S(32)); sRight -= sWJump + Ui.S(8);
+                btnSideToggleComplete.SetBounds(sRight - sWToggle, by, sWToggle, Ui.S(32)); sRight -= sWToggle + Ui.S(8);
+                btnSideAllReset.SetBounds(sRight - sWReset, by, sWReset, Ui.S(32)); sRight -= sWReset + Ui.S(8);
+                btnSideAllDone.SetBounds(sRight - sWDone, by, sWDone, Ui.S(32));
+                listTop = Ui.S(90);
+            }
+            int listH2 = Math.Max(Ui.S(110), PH - listTop - Ui.S(10));
+            int qW = Math.Max(Ui.S(200), (PW - Ui.S(36) - Ui.S(14)) / 2);
             lstSideQuests.SetBounds(Ui.S(18), listTop, qW, listH2);
-            int rx = Ui.S(18) + qW + Ui.S(18);
-            int rw2 = PW - rx - Ui.S(18);
+            int rx = Ui.S(18) + qW + Ui.S(14);
+            int rw2 = Math.Max(Ui.S(140), PW - rx - Ui.S(18));
             // 右侧顶部：子菜单选项下拉（有选项时显示）+ 附加效果开关
             int optH = Ui.S(30);
             bool hasOpt = cmbSideOption != null && cmbSideOption.Enabled;
@@ -865,7 +970,7 @@ namespace TOAHEX
             btnGradeBalanceWrite.Visible = true;
             _grBalanceCard.Controls.Add(btnGradeBalanceWrite);
 
-            _grEffTitle = RLabel(LangText("GRADE 商店效果（游戏内购买 100G=商店价×1，购买/退款边界 bit0..27）", "GRADEショップ効果"), 14.5f, true, Ui.Ink, Color.White);
+            _grEffTitle = RLabel(LangText("GRADE 商店效果（勾选=已购买，bit0..28）", "GRADEショップ効果（チェック=購入済み、bit0..28）"), 14.5f, true, Ui.Ink, Color.White);
             _grEffectCard.Controls.Add(_grEffTitle);
             btnGradeAllOn.Kind = UiButtonKind.Soft; btnGradeAllOn.BackColor = Color.White; btnGradeAllOn.Font = Ui.Font(12f, true);
             btnGradeAllOff.Kind = UiButtonKind.Soft; btnGradeAllOff.BackColor = Color.White; btnGradeAllOff.Font = Ui.Font(12f, true);
@@ -892,11 +997,24 @@ namespace TOAHEX
                 _grNote = oldNote;
                 _grEffectCard.Controls.Add(oldNote);
             }
+            _grPager = new UiPager { Visible = false, BackColor = Color.White };
+            _grPager.PageChanged += (s, e) =>
+            {
+                _grPage = _grPager.PageIndex;
+                if (_shopPaneGrade != null && _shopPaneGrade.Width > 100) LayoutGradePane(_shopPaneGrade.Width, _shopPaneGrade.Height);
+            };
+            _grEffectCard.Controls.Add(_grPager);
+            _grPager.BringToFront();
         }
 
         private void LayoutGradePane(int W, int H)
         {
             if (W < 100 || _grBalanceCard == null || _grEffectCard == null) return;
+            if (UiSettings.CompactResizeEnabled && (W < Ui.S(1060) || H < Ui.S(500))) { LayoutGradePaneCompact(W, H); return; }
+            _grPager.Visible = false;
+            _grNote.Visible = true;
+            lblGradeBalance.Font = Ui.Font(24f, true, true);
+            for (int i = 0; i < chkGradeShop.Length; i++) if (chkGradeShop[i] != null) chkGradeShop[i].Visible = true;
             int pad = Ui.S(14);
             int balH = Ui.S(104);
             _grBalanceCard.SetBounds(pad, Ui.S(12), W - pad * 2, balH);
@@ -909,7 +1027,8 @@ namespace TOAHEX
             btnGradeBalanceWrite.SetBounds(_grBalanceCard.Width - Ui.S(18) - bw, Ui.S(40), bw, Ui.S(34));
             _grBalField.SetBounds(_grBalanceCard.Width - Ui.S(18) - bw - Ui.S(10) - fw, Ui.S(40), fw, Ui.S(34));
             PlaceNumberInHost(_grBalField, numGradeBalance, Ui.S(10), Ui.S(6));
-            _grBalEditCap.SetBounds(_grBalField.Left - Ui.S(46), Ui.S(40), Ui.S(40), Ui.S(34));
+            int capW = Math.Max(Ui.S(40), Ui.TextWidth(_grBalEditCap.Text ?? "", _grBalEditCap.Font) + Ui.S(8));
+            _grBalEditCap.SetBounds(_grBalField.Left - capW - Ui.S(6), Ui.S(40), capW, Ui.S(34));
 
             int rw = _grEffectCard.Width, rh = _grEffectCard.Height;
             int grOffW = Math.Max(Ui.S(84), btnGradeAllOff.PreferredWidth(22));
@@ -928,9 +1047,73 @@ namespace TOAHEX
                 var chk = chkGradeShop[i];
                 if (chk == null) continue;
                 int col = i % cols, row = i / cols;
-                chk.SetBounds(Ui.S(16) + col * cw, gridTop + row * chh, cw - Ui.S(8), chh - Ui.S(2));
+                // 最后一个独占一行的开关（bit28）横跨剩余列，避免长文案被省略号截断
+                int cspan = (i == chkGradeShop.Length - 1) ? (cols - col) : 1;
+                chk.SetBounds(Ui.S(16) + col * cw, gridTop + row * chh, cw * cspan - Ui.S(8), chh - Ui.S(2));
             }
             if (_grNote != null) _grNote.SetBounds(Ui.S(16), rh - noteH - Ui.S(12), rw - Ui.S(32), noteH);
+        }
+
+        /// <summary>小窗口：余额卡压缩为一行，29 个商店效果按 2 列×4 行分页（翻页编辑全部勾选）。</summary>
+        private void LayoutGradePaneCompact(int W, int H)
+        {
+            int pad = Ui.S(12);
+            int balH = Ui.S(86);
+            _grBalanceCard.SetBounds(pad, Ui.S(6), W - pad * 2, balH);
+            int bw = Ui.S(100), fw = Ui.S(112);
+            _grBalCap.SetBounds(Ui.S(16), Ui.S(8), _grBalanceCard.Width - Ui.S(32), Ui.S(16));
+            int capW = Math.Max(Ui.S(36), Ui.TextWidth(_grBalEditCap.Text ?? "", _grBalEditCap.Font) + Ui.S(8));
+            int btnX = _grBalanceCard.Width - Ui.S(16) - bw;
+            int fldX = btnX - Ui.S(8) - fw;
+            int capX = fldX - capW - Ui.S(6);
+            int lblW = Math.Max(Ui.S(60), capX - Ui.S(16) - Ui.S(10));
+            lblGradeBalance.Font = Ui.Font(18f, true, true);
+            lblGradeBalance.SetBounds(Ui.S(16), Ui.S(32), lblW, Ui.S(38));
+            _grBalEditCap.SetBounds(capX, Ui.S(38), capW, Ui.S(32));
+            _grBalField.SetBounds(fldX, Ui.S(38), fw, Ui.S(32));
+            PlaceNumberInHost(_grBalField, numGradeBalance, Ui.S(10), Ui.S(5));
+            btnGradeBalanceWrite.SetBounds(btnX, Ui.S(38), bw, Ui.S(32));
+
+            int ey = Ui.S(6) + balH + Ui.S(8);
+            int eh = Math.Max(Ui.S(130), H - ey - Ui.S(6));
+            _grEffectCard.SetBounds(pad, ey, W - pad * 2, eh);
+            int rw = _grEffectCard.Width, rh = eh;
+            int grOffW = Math.Max(Ui.S(80), btnGradeAllOff.PreferredWidth(20));
+            int grOnW = Math.Max(Ui.S(120), btnGradeAllOn.PreferredWidth(20));
+            btnGradeAllOff.SetBounds(rw - Ui.S(16) - grOffW, Ui.S(8), grOffW, Ui.S(28));
+            btnGradeAllOn.SetBounds(rw - Ui.S(16) - grOffW - Ui.S(8) - grOnW, Ui.S(8), grOnW, Ui.S(28));
+            _grEffTitle.SetBounds(Ui.S(16), Ui.S(12), Math.Max(Ui.S(100), rw - Ui.S(32) - grOffW - Ui.S(8) - grOnW - Ui.S(8)), Ui.S(18));
+
+            int pagerH = Ui.S(32);
+            int pagerY = rh - pagerH - Ui.S(8);
+            _grPager.Visible = true;
+            _grPager.SetBounds(Ui.S(16), pagerY, rw - Ui.S(32), pagerH);
+            _grPager.BringToFront();
+            int cols = 2, rowsPerPage = 4, perPage = cols * rowsPerPage;
+            int pageCount = Math.Max(1, (chkGradeShop.Length + perPage - 1) / perPage);
+            var labels = new string[pageCount];
+            for (int i = 0; i < pageCount; i++) labels[i] = LangText("商店效果", "ショップ効果");
+            _grPager.Labels = labels;
+            _grPager.PageCount = pageCount;
+            _grPager.PageIndex = _grPage = Math.Max(0, Math.Min(pageCount - 1, _grPage));
+            _grNote.Visible = false;
+            int gridTop = Ui.S(42);
+            int gridH = Math.Max(Ui.S(96), pagerY - Ui.S(4) - gridTop);
+            int gapX = Ui.S(8);
+            int cw = Math.Max(Ui.S(120), (rw - Ui.S(32) - gapX) / cols);
+            int chh = Math.Max(Ui.S(24), Math.Min(Ui.S(34), gridH / rowsPerPage));
+            int baseIndex = _grPage * perPage;
+            for (int i = 0; i < chkGradeShop.Length; i++)
+            {
+                var chk = chkGradeShop[i];
+                if (chk == null) continue;
+                bool vis = i >= baseIndex && i < baseIndex + perPage;
+                chk.Visible = vis;
+                if (!vis) continue;
+                int local = i - baseIndex;
+                int col = local / rowsPerPage, row = local % rowsPerPage;
+                chk.SetBounds(Ui.S(16) + col * (cw + gapX), gridTop + row * chh, cw, chh - Ui.S(2));
+            }
         }
 
         // ============================================================
@@ -955,6 +1138,10 @@ namespace TOAHEX
                 var card = RestyleGroupToCard(page, groups[i]);
                 _sysCards.Add(card);
             }
+            _sysPager = new UiPager { Visible = false, BackColor = Ui.Paper };
+            _sysPager.PageChanged += (s, e) => { _sysPage = _sysPager.PageIndex; LayoutToasysPage(page); };
+            page.Controls.Add(_sysPager);
+            _sysPager.BringToFront();
         }
 
         private void BuildToasysKills()
@@ -1105,16 +1292,53 @@ namespace TOAHEX
             int pad = Ui.S(14);
             if (page == tabSystem)
             {
-                int gap = Ui.S(14);
-                int cw = (W - pad * 2 - gap) / 2;
-                int ch = (H - Ui.S(22) - gap) / 2;
-                int[] ox = { pad, pad + cw + gap, pad, pad + cw + gap };
-                int[] oy = { Ui.S(12), Ui.S(12), Ui.S(12) + ch + gap, Ui.S(12) + ch + gap };
-                for (int i = 0; i < _sysCards.Count && i < 4; i++)
+                if (IsCompactLayout(W, H) && _sysCards.Count > 0)
                 {
-                    _sysCards[i].SetBounds(ox[i], oy[i], cw, ch);
+                    // 小窗口：4 张系统卡片分页显示，每页一张满宽卡；下方仍统一刷新文字/开关宽度
+                    _sysPager.Visible = true;
+                    int pagerH = Ui.S(34);
+                    int top = Ui.S(6) + pagerH + Ui.S(6);
+                    int areaW = W - pad * 2;
+                    int areaH = Math.Max(Ui.S(140), H - top - Ui.S(8));
+                    var labels = new string[_sysCards.Count];
+                    for (int i = 0; i < _sysCards.Count; i++)
+                    {
+                        string t = "";
+                        foreach (Control c in _sysCards[i].Controls)
+                        {
+                            var l = c as Label;
+                            if (l != null) { t = l.Text ?? ""; break; }
+                        }
+                        labels[i] = t;
+                    }
+                    _sysPager.Labels = labels;
+                    _sysPager.PageCount = _sysCards.Count;
+                    _sysPager.PageIndex = _sysPage = Math.Max(0, Math.Min(_sysCards.Count - 1, _sysPage));
+                    _sysPager.SetBounds(pad, Ui.S(6), W - pad * 2, pagerH);
+                    _sysPager.BringToFront();
+                    for (int i = 0; i < _sysCards.Count; i++)
+                    {
+                        bool vis = i == _sysPage;
+                        _sysCards[i].Visible = vis;
+                        if (!vis) continue;
+                        int need = _sysCards[i].Tag is int ? (int)_sysCards[i].Tag : areaH;
+                        _sysCards[i].SetBounds(pad, top, areaW, Math.Max(Ui.S(140), Math.Min(areaH, Math.Max(need, Ui.S(120)))));
+                    }
                 }
-
+                else
+                {
+                    _sysPager.Visible = false;
+                    for (int i = 0; i < _sysCards.Count; i++) _sysCards[i].Visible = true;
+                    int gap = Ui.S(14);
+                    int cw = (W - pad * 2 - gap) / 2;
+                    int ch = (H - Ui.S(22) - gap) / 2;
+                    int[] ox = { pad, pad + cw + gap, pad, pad + cw + gap };
+                    int[] oy = { Ui.S(12), Ui.S(12), Ui.S(12) + ch + gap, Ui.S(12) + ch + gap };
+                    for (int i = 0; i < _sysCards.Count && i < 4; i++)
+                    {
+                        _sysCards[i].SetBounds(ox[i], oy[i], cw, ch);
+                    }
+                }
             }
             else if (_killsCard != null)
             {
@@ -1157,6 +1381,10 @@ namespace TOAHEX
         {
             int W = tabStoryJump.ClientSize.Width, H = tabStoryJump.ClientSize.Height;
             if (W < 100 || _stInfoCard1 == null) return;
+            if (IsCompactLayout(W, H)) { LayoutStoryCompact(W, H); return; }
+            _stPager.Visible = false;
+            _stInfoCard1.Visible = _stInfoCard2.Visible = _stInfoCard3.Visible = _stAbilityCard.Visible = _stContentCard.Visible = true;
+            _stTabs.Gap = 24; _stTabs.PadLeft = 18; _stTabs.Invalidate();
             int pad = Ui.S(14), gap = Ui.S(12);
             int topH = Ui.S(100);   // 1180：加「卢克发型」行后增高
             int cw3 = (W - pad * 2 - gap * 2) / 4;
@@ -1183,7 +1411,65 @@ namespace TOAHEX
             _stContentCard.SetBounds(pad, cy, W - pad * 2, H - cy - Ui.S(10));
             _stTabs.SetBounds(0, 0, _stContentCard.Width, Ui.S(46));
             _stHost.SetBounds(0, Ui.S(46), _stContentCard.Width, _stContentCard.Height - Ui.S(46));
+            // 白色选项卡条/内容底裁成圆角内区，避免盖住卡片圆角（与角色页内容卡一致）
+            ClipToCardInterior(_stTabs, true);
+            ClipToCardInterior(_stHost);
             LayoutStoryPanes();
+        }
+
+        /// <summary>小窗口：进度页拆为「概览（4 张状态卡 2×2）/ 事件与支线（内容卡满宽）」两页。</summary>
+        private void LayoutStoryCompact(int W, int H)
+        {
+            int pad = Ui.S(10), pagerH = Ui.S(34);
+            _stPager.Visible = true;
+            _stPager.Labels = new[]
+            {
+                LangText("概览", "概要"),
+                LangText("事件与支线", "イベントとサブクエスト"),
+            };
+            _stPager.PageCount = 2;
+            _stPager.PageIndex = _stPage = Math.Max(0, Math.Min(1, _stPage));
+            _stPager.SetBounds(pad, Ui.S(6), W - pad * 2, pagerH);
+            _stPager.BringToFront();
+            int top = Ui.S(6) + pagerH + Ui.S(6);
+            int areaW = W - pad * 2, areaH = Math.Max(Ui.S(120), H - top - Ui.S(8));
+            bool overview = _stPage == 0;
+            _stInfoCard1.Visible = _stInfoCard2.Visible = _stInfoCard3.Visible = _stAbilityCard.Visible = overview;
+            _stContentCard.Visible = !overview;
+            if (overview)
+            {
+                int gap = Ui.S(10);
+                int cw = (areaW - gap) / 2;
+                int ch = Math.Max(Ui.S(90), (areaH - gap) / 2 - Ui.S(4));
+                _stInfoCard1.SetBounds(pad, top, cw, ch);
+                _stInfoCard2.SetBounds(pad + cw + gap, top, cw, ch);
+                _stInfoCard3.SetBounds(pad, top + ch + gap, cw, ch);
+                _stAbilityCard.SetBounds(pad + cw + gap, top + ch + gap, cw, ch);
+                LayoutStoryInfoCard(_stInfoCard1, _stCap1, lblStoryCurrentEventVal, cw, ch);
+                LayoutStoryInfoCard(_stInfoCard2, _stCap2, lblStoryCurrentMapVal, cw, ch);
+                LayoutStoryInfoCard(_stInfoCard3, _stCap3, lblStoryCurrentChapterVal, cw, ch);
+                _stAbilTitle.SetBounds(Ui.S(14), Ui.S(10), cw - Ui.S(28), Ui.S(18));
+                int lineH = Math.Max(Ui.S(15), Math.Min(Ui.S(19), (ch - Ui.S(34)) / 4));
+                for (int i = 0; i < 3; i++)
+                    lblAbilityItems[i].SetBounds(Ui.S(14), Ui.S(32) + i * lineH, cw - Ui.S(28), lineH);
+                if (_stHairItem != null) _stHairItem.SetBounds(Ui.S(14), Ui.S(32) + 3 * lineH, cw - Ui.S(28), lineH);
+            }
+            else
+            {
+                _stTabs.Gap = 16; _stTabs.PadLeft = 14; _stTabs.Invalidate();
+                _stContentCard.SetBounds(pad, top, areaW, areaH);
+                _stTabs.SetBounds(0, 0, areaW, Ui.S(42));
+                _stHost.SetBounds(0, Ui.S(42), areaW, Math.Max(Ui.S(80), areaH - Ui.S(42)));
+                ClipToCardInterior(_stTabs, true);
+                ClipToCardInterior(_stHost);
+                LayoutStoryPanes();
+            }
+        }
+
+        private void LayoutStoryInfoCard(UiCard card, Label cap, Label val, int cw, int ch)
+        {
+            cap.SetBounds(Ui.S(14), Ui.S(10), Math.Max(Ui.S(60), cw - Ui.S(28)), Ui.S(16));
+            if (val != null) val.SetBounds(Ui.S(14), Ui.S(30), Math.Max(Ui.S(60), cw - Ui.S(28)), Math.Max(Ui.S(24), ch - Ui.S(40)));
         }
 
         /// <summary>刷新自绘外壳与新控件里直接写入的文字（语言切换 / 初始化完成后调用）。</summary>
@@ -1260,7 +1546,7 @@ namespace TOAHEX
             if (_stChapterCap != null) { _stChapterCap.Text = LangText("章节", "章"); _stChapterCap.Invalidate(); }
             if (_stSearchCap != null) { _stSearchCap.Text = LangText("搜索", "検索"); _stSearchCap.Invalidate(); }
             if (_stBranchCap != null) { _stBranchCap.Text = LangText("分支", "シーン"); _stBranchCap.Invalidate(); }
-            if (_stAbilTitle != null) { _stAbilTitle.Text = LangText("能力习得", "アビリティ習得"); _stAbilTitle.Invalidate(); }
+            if (_stAbilTitle != null) { _stAbilTitle.Text = LangText("缪能力（双击切换档位）", "ミュウ能力（ダブルクリック）"); _stAbilTitle.Invalidate(); }
             // 自定义跳转页字段标签（地图ID/事件ID/朝向）
             if (_stCustomCap != null) { _stCustomCap.Text = LangText("跳转参数（十进制）", "ジャンプパラメータ（10進数）"); _stCustomCap.Invalidate(); }
             string[] customCaps = { "地图ID:", "事件ID:", "X:", "Y:", "Z:", "朝向:" };
@@ -1308,6 +1594,7 @@ namespace TOAHEX
                 menuToolsConvertPs2.Text = Lang.T("PS2 ↔ 3DS 存档转换…", "PS2 ↔ 3DS セーブ変換…");
                 if (menuToolsNewInitial != null) menuToolsNewInitial.Text = Lang.T("新建初始存档…", "初期セーブを新規作成…");
                 menuToolsBackupSave.Text = Lang.T("保存时备份存档（生成 .bak）", "保存時にバックアップ作成（.bak）");
+                if (menuToolsCompactResize != null) menuToolsCompactResize.Text = Lang.T("允许小窗口紧凑布局", "小ウィンドウ表示を許可");
                 if (menuHelpAbout != null) menuHelpAbout.Text = Lang.T("关于 TOAHEX…", "バージョン情報…");
             }
             RefreshGlobalSummary();

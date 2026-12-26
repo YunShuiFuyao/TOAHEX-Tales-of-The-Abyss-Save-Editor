@@ -238,7 +238,8 @@ namespace TOAHEX
                 var st = State();
                 var tr = TrackRect();
                 var th = ThumbRect(st);
-                double ratio = Math.Max(0.0, Math.Min(1.0, (e.Y - tr.Y - _grabDy) / Math.Max(1, tr.Height - th.Height)));
+                // 注意必须转 double：整数相除会把 0.x 截断成 0，表现为"滑块完全拖不动"（滚道点击因分子含 x.0 不受影响）
+                double ratio = Math.Max(0.0, Math.Min(1.0, (e.Y - tr.Y - _grabDy) / (double)Math.Max(1, tr.Height - th.Height)));
                 SetScroll((int)Math.Round(st.Max * ratio));
             }
 

@@ -11,6 +11,8 @@ namespace TOAHEX
         // 角色页左卡/内容卡的布局用字段
         private Label _cCapLv, _cCapExp;
         private UiFieldPanel _cFldLevel, _cFldExp;
+        private UiPager _cPager;
+        private int _cPage = 2;
         private Panel _cContentHost;
         private readonly Panel[] _cPanes = new Panel[7];
         private Panel _cCookingPane, _cFsPane;
@@ -24,11 +26,10 @@ namespace TOAHEX
         private Label[] _cBaseCaps = new Label[5];
         private Label[] _cGrowCapLabels = new Label[8];
         private UiFieldPanel[] _cGrowFlds = new UiFieldPanel[8];
-        // 角色状态（状态异常位图 CHAR_STATUS）
+        // 角色状态（状态异常位图 CHAR_STATUS：可同时存在多个异常，用 7 个独立勾选编辑）
         private Label _cStatusCap;
-        private UiSelect _cStatusSel;
-        private ComboBox cmbCharStatus;
-        private bool _suppressStatusWrite;   // 语言切换时 ApplyTree 重置 SelectedIndex，不能写回存档
+        private readonly UiSwitch[] _cStatusChk = new UiSwitch[7];
+        private bool _suppressStatusWrite;   // 读档/切语言回填勾选时不能写回存档
         private static readonly int[] CHAR_STATUS_BITS = { 0x00, 0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40 };
         private static readonly string[] CHAR_STATUS_NAMES_CN = { "正常", "死亡", "中毒", "麻痹", "石化", "封印", "虚弱", "生病" };
         private static readonly string[] CHAR_STATUS_NAMES_JP = { "正常", "戦闘不能", "毒", "麻痺", "石化", "封印", "虚弱", "病気" };
@@ -237,6 +238,11 @@ namespace TOAHEX
             // 隐藏数据源控件（cmbCharSelect）：留在控件树内，ApplyCombo 负责翻译下拉项
             page.Controls.Add(cmbCharSelect);
             cmbCharSelect.Visible = false;
+            // 小窗口分区翻页：队伍成员 / 角色卡 / 详细编辑
+            _cPager = new UiPager { Visible = false, BackColor = Ui.Paper };
+            _cPager.PageChanged += (s, e) => { _cPage = _cPager.PageIndex; LayoutCharacterPage(); };
+            page.Controls.Add(_cPager);
+            _cPager.BringToFront();
             // 旧容器/隐藏控件保持脱离，不再显示
         }
 
@@ -276,19 +282,25 @@ namespace TOAHEX
                 "レベル変更時に基礎ステータスを自動増減。近似値。ゲーム読込時に衍生値は再計算されます。");
             pane.Controls.Add(_cStatsHint);
 
-            // 角色状态（CHAR_STATUS 位图：死亡/中毒/麻痹/石化/封印/虚弱/生病）—— 下拉单选
+            // 角色状态（CHAR_STATUS 位图：死亡/中毒/麻痹/石化/封印/虚弱/生病，可多选）
             _cStatusCap = RLabel(LangText("状态", "状態"), 12.5f, true, Ui.Hex("#4C5B53"), Color.White);
             pane.Controls.Add(_cStatusCap);
-            cmbCharStatus = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList };
-            for (int i = 0; i < CHAR_STATUS_NAMES_CN.Length; i++)
-                cmbCharStatus.Items.Add(LangText(CHAR_STATUS_NAMES_CN[i], CHAR_STATUS_NAMES_JP[i]));
-            cmbCharStatus.SelectedIndex = 0;
-            cmbCharStatus.Visible = false;   // 隐藏数据源：可见外观由 UiSelect 绘制
-            cmbCharStatus.SelectedIndexChanged += cmbCharStatus_SelectedIndexChanged;
-            pane.Controls.Add(cmbCharStatus);
-            _cStatusSel = new UiSelect { DrawFrame = true, BackColor = Color.White, FontPx = 12.5f, BoldFont = true, Radius = 8 };
-            _cStatusSel.Bind(cmbCharStatus);
-            pane.Controls.Add(_cStatusSel);
+            for (int i = 0; i < _cStatusChk.Length; i++)
+            {
+                var chk = new UiSwitch
+                {
+                    CheckStyle = true,
+                    BackColor = Color.White,
+                    Font = Ui.Font(11.5f, false),
+                    TextColor = Ui.Hex("#3B4A43"),
+                    Text = LangText(CHAR_STATUS_NAMES_CN[i + 1], CHAR_STATUS_NAMES_JP[i + 1]),
+                    Tag = i,
+                    Visible = true,
+                };
+                chk.CheckedChanged += chkCharStatus_CheckedChanged;
+                pane.Controls.Add(chk);
+                _cStatusChk[i] = chk;
+            }
 
             // 属性雷达跳转按钮（放在属性页标题行右侧）
             _cRadarJumpBtn = new UiButton
@@ -302,42 +314,76 @@ namespace TOAHEX
             pane.Controls.Add(_cRadarJumpBtn);
         }
 
-        /// <summary>状态下拉切换：按位图写回角色块 CHAR_STATUS。</summary>
-        private void cmbCharStatus_SelectedIndexChanged(object sender, EventArgs e)
+        /// <summary>状态勾选变化：按位或写回 CHAR_STATUS（未勾选的位被清除，勾选项可叠加）。</summary>
+        private void chkCharStatus_CheckedChanged(object sender, EventArgs e)
         {
             if (_loading || _suppressStatusWrite || _saveData == null || _saveData.Type != SaveType.ToaXxx) return;
             int ci = cmbCharSelect.SelectedIndex + 1;
             if (ci < 1 || ci > 7) return;
-            int si = cmbCharStatus.SelectedIndex;
-            if (si < 0 || si >= CHAR_STATUS_BITS.Length) return;
-            int baseOff = _saveData.GetCharBaseOffset(ci);
-            _saveData.WriteU8(baseOff + SaveOffsets.CHAR_STATUS, (byte)CHAR_STATUS_BITS[si]);
+            WriteCharStatus(ci, StatusCheckedMask());
+        }
+
+        private byte StatusCheckedMask()
+        {
+            byte mask = 0;
+            for (int i = 0; i < _cStatusChk.Length; i++)
+                if (_cStatusChk[i] != null && _cStatusChk[i].Checked) mask |= (byte)CHAR_STATUS_BITS[i + 1];
+            return mask;
+        }
+
+        /// <summary>
+        /// 写角色状态位图 + var774 状态特效。
+        /// 多状态并存时 var774 只能表达一族特效，这里取最低置位的状态族（游戏侧同一帧也只显示一种特效）。
+        /// </summary>
+        private void WriteCharStatus(int ci, byte mask)
+        {
+            if (_saveData == null || _saveData.Type != SaveType.ToaXxx) return;
+            _saveData.WriteU8(_saveData.GetCharBaseOffset(ci) + SaveOffsets.CHAR_STATUS, mask);
+            int si = 0;
+            for (int i = 1; i < CHAR_STATUS_BITS.Length; i++)
+                if ((mask & CHAR_STATUS_BITS[i]) != 0) { si = i; break; }
             // var774：状态异常特效计数（8 组样本共同差异，缺它游戏里看不到状态）
             int fxOff = SaveOffsets.SCRIPT_VAR_ENTRY_BASE + SaveOffsets.SCRIPT_VAR_STATUS_FX * 8;
-            bool on = si > 0;
+            bool on = mask != 0;
             _saveData.WriteU16(fxOff, (ushort)(on ? 0x0200 : 0x0300));
             _saveData.WriteU16(fxOff + 2, CHAR_STATUS_FX_HIGH[si]);
             _saveData.WriteU32(fxOff + 4, on ? 8u : 0u);
         }
 
-        /// <summary>把存档里的状态位图反映到下拉框（多 bit 时取第一个匹配项）。</summary>
+        /// <summary>把存档里的状态位图逐位反映到勾选框（支持多状态并存）。</summary>
         private void SyncCharStatusU8()
         {
-            if (cmbCharStatus == null || _saveData == null) return;
+            if (_saveData == null || _cStatusChk[0] == null) return;
             int ci = cmbCharSelect.SelectedIndex + 1;
             if (ci < 1 || ci > 7) return;
+            try { SyncStatusChecks(_saveData.ReadU8(_saveData.GetCharBaseOffset(ci) + SaveOffsets.CHAR_STATUS)); }
+            catch { }
+        }
+
+        private void SyncStatusChecks(byte mask)
+        {
+            bool prev = _suppressStatusWrite;
+            _suppressStatusWrite = true;
             try
             {
-                byte st = _saveData.ReadU8(_saveData.GetCharBaseOffset(ci) + SaveOffsets.CHAR_STATUS);
-                int si = 0;
-                for (int i = 1; i < CHAR_STATUS_BITS.Length; i++)
-                    if (CHAR_STATUS_BITS[i] == st) { si = i; break; }
-                if (si == 0 && st != 0)
-                    for (int i = 1; i < CHAR_STATUS_BITS.Length; i++)
-                        if ((st & CHAR_STATUS_BITS[i]) != 0) { si = i; break; }
-                if (cmbCharStatus.SelectedIndex != si) cmbCharStatus.SelectedIndex = si;
+                for (int i = 0; i < _cStatusChk.Length; i++)
+                {
+                    var chk = _cStatusChk[i];
+                    if (chk == null) continue;
+                    bool on = (mask & CHAR_STATUS_BITS[i + 1]) != 0;
+                    if (chk.Checked != on) chk.Checked = on;
+                }
             }
-            catch { }
+            finally { _suppressStatusWrite = prev; }
+        }
+
+        /// <summary>自检用：把当前角色改成单一状态（会清掉其他状态位）。</summary>
+        private void SetCharStatusIndex(int si)
+        {
+            int ci = cmbCharSelect.SelectedIndex + 1;
+            if (ci < 1 || ci > 7 || si < 0 || si >= CHAR_STATUS_BITS.Length) return;
+            SyncStatusChecks((byte)CHAR_STATUS_BITS[si]);
+            WriteCharStatus(ci, (byte)CHAR_STATUS_BITS[si]);
         }
 
         private void BuildEquipPane()
@@ -568,6 +614,11 @@ namespace TOAHEX
             int W = tabCharacter.ClientSize.Width, H = tabCharacter.ClientSize.Height;
             UiLog("LayoutCharacterPage W=" + W + " H=" + H);
             if (W < 100 || H < 100) return;
+            if (IsCompactLayout(W, H)) { LayoutCharacterCompact(W, H); return; }
+            _cPager.Visible = false;
+            _cLeft.Visible = _cRosterCard.Visible = _cContentCard.Visible = true;
+            _cAbility.Visible = true;
+            _cSubTabs.Gap = 24; _cSubTabs.PadLeft = 18; _cSubTabs.Invalidate();
             int padL = Ui.S(14), padT = Ui.S(12), padB = Ui.S(10), padR = Ui.S(14), gap = Ui.S(14);
             int leftW = Ui.S(384), leftH = H - padT - padB;
             _cLeft.SetBounds(padL, padT, leftW, leftH);
@@ -664,9 +715,168 @@ namespace TOAHEX
             btnGetAllEquip.SetBounds(rw - Ui.S(18) - eqAllW, Ui.S(8), eqAllW, Ui.S(30));
             int hostH = ch - Ui.S(46);
             _cContentHost.SetBounds(0, Ui.S(46), rw, hostH);
+            // 白色内容底铺满圆角卡片会盖掉四角 → 裁成圆角内区，露出卡片圆角与描边
+            ClipToCardInterior(_cSubTabs, true);
+            ClipToCardInterior(_cContentHost);
             int PW = rw, PH = hostH;
             for (int i = 0; i < _cPanes.Length; i++) _cPanes[i].SetBounds(0, 0, PW, PH);
 
+            LayoutStatsPane(PW, PH);
+            LayoutEquipPane(PW, PH);
+            LayoutArtesPane(PW, PH);
+            LayoutAdPane(PW, PH);
+            LayoutTitlePane(PW, PH);
+            LayoutCookingPane(PW, PH);
+            LayoutFsPane(PW, PH);
+            LayoutRadarPane(PW, PH);
+        }
+
+        /// <summary>小窗口：角色页拆为「队伍成员 / 角色卡 / 详细编辑」3 页；详细编辑占据整行宽度。</summary>
+        private void LayoutCharacterCompact(int W, int H)
+        {
+            int pad = Ui.S(12);
+            int pagerH = Ui.S(34);
+            _cPager.Visible = true;
+            _cPager.Labels = new[]
+            {
+                LangText("队伍成员", "パーティメンバー"),
+                LangText("角色卡", "キャラカード"),
+                LangText("详细编辑", "詳細編集"),
+            };
+            _cPager.PageCount = 3;
+            _cPager.PageIndex = _cPage = Math.Max(0, Math.Min(2, _cPage));
+            _cPager.SetBounds(pad, Ui.S(6), W - pad * 2, pagerH);
+            _cPager.BringToFront();
+            int top = Ui.S(6) + pagerH + Ui.S(6);
+            int areaW = W - pad * 2;
+            int areaH = Math.Max(Ui.S(120), H - top - Ui.S(8));
+            int page = _cPage;
+            _cRosterCard.Visible = page == 0;
+            _cLeft.Visible = page == 1;
+            _cContentCard.Visible = page == 2;
+            if (page == 0)
+            {
+                int rh = Math.Min(areaH, Ui.S(198));
+                _cRosterCard.SetBounds(pad, top, areaW, rh);
+                LayoutCharacterRosterCompact(areaW);
+            }
+            else if (page == 1)
+            {
+                _cLeft.SetBounds(pad, top, areaW, areaH);
+                LayoutCharacterLeftCompact(areaW, areaH);
+            }
+            else
+            {
+                _cContentCard.SetBounds(pad, top, areaW, areaH);
+                LayoutCharacterContentCompact(areaW, areaH);
+            }
+        }
+
+        private void LayoutCharacterRosterCompact(int w)
+        {
+            _cRosterTitle.SetBounds(Ui.S(16), Ui.S(11), Ui.S(160), Ui.S(18));
+            _cRosterHint.SetBounds(Math.Max(Ui.S(40), w - Ui.S(16) - Ui.S(210)), Ui.S(11), Ui.S(210), Ui.S(18));
+            _cRosterLine.SetBounds(Ui.S(16) + Ui.S(104), Ui.S(20), Math.Max(10, w - Ui.S(32) - Ui.S(104) - Ui.S(218)), 1);
+            int cw = Math.Max(Ui.S(80), (w - Ui.S(32) - Ui.S(27)) / 4);
+            for (int i = 0; i < 7; i++)
+            {
+                int col = i % 4, row = i / 4;
+                _cCards[i].SetBounds(Ui.S(16) + col * (cw + Ui.S(9)), Ui.S(42) + row * (Ui.S(58) + Ui.S(8)), cw, Ui.S(58));
+            }
+            _cRosterInfo.SetBounds(Ui.S(16) + 3 * (cw + Ui.S(9)), Ui.S(42) + (Ui.S(58) + Ui.S(8)), cw, Ui.S(58));
+            _cRosterCard.Height = Ui.S(42) + 2 * (Ui.S(58) + Ui.S(8)) + Ui.S(12);
+        }
+
+        private void LayoutCharacterLeftCompact(int w, int h)
+        {
+            _cHeader.SetBounds(0, 0, w, Ui.S(72));
+            if (_cBtnPortrait != null)
+            {
+                int pw = Math.Max(Ui.S(76), _cBtnPortrait.PreferredWidth(22));
+                _cBtnPortrait.SetBounds(w - Ui.S(14) - pw, Ui.S(40), pw, Ui.S(23));
+                _cHeader.ChipsRightPad = pw + Ui.S(22);
+            }
+            _cLeftTabs.SetBounds(0, Ui.S(72), w, Ui.S(32));
+            int footH = Ui.S(44);
+            int bodyY = Ui.S(104);
+            int bodyH = Math.Max(Ui.S(80), h - bodyY - footH);
+            _cLeftBody.SetBounds(0, bodyY, w, bodyH);
+            _cBasicPane.SetBounds(0, 0, w, bodyH);
+            _cCombatPane.SetBounds(0, 0, w, bodyH);
+
+            int rowY = Ui.S(4);
+            int topRowH = Ui.S(28);
+            int trH = Ui.S(34);
+            int trY = bodyH - trH;
+            int lvCapW = Math.Max(Ui.S(30), Ui.TextWidth(_cCapLv.Text ?? "", _cCapLv.Font) + Ui.S(4));
+            _cCapLv.SetBounds(Ui.S(16), rowY, lvCapW, topRowH);
+            int lvX = Ui.S(16) + lvCapW + Ui.S(4);
+            _cFldLevel.SetBounds(lvX, rowY, Ui.S(78), topRowH);
+            PlaceNumberInHost(_cFldLevel, numLevel, Ui.S(10), Ui.S(8));
+            int expLabelX = lvX + Ui.S(78) + Ui.S(10);
+            int expCapW = Math.Max(Ui.S(30), Ui.TextWidth(_cCapExp.Text ?? "", _cCapExp.Font) + Ui.S(4));
+            _cCapExp.SetBounds(expLabelX, rowY, expCapW, topRowH);
+            int expX = expLabelX + expCapW + Ui.S(4);
+            int expW = Math.Max(Ui.S(60), w - expX - Ui.S(16));
+            _cFldExp.SetBounds(expX, rowY, expW, topRowH);
+            PlaceNumberInHost(_cFldExp, numExp, Ui.S(10), Ui.S(8));
+            int abY = rowY + topRowH + Ui.S(2);
+            int abH = Math.Max(0, trY - abY - Ui.S(2));
+            if (abH >= Ui.S(176))
+            {
+                _cAbility.Visible = true;
+                _cAbility.SetBounds(Ui.S(16), abY, w - Ui.S(32), abH);
+            }
+            else _cAbility.Visible = false;
+
+            _cLineTitle.SetBounds(0, trY, w, 1);
+            int titleCapW = Math.Max(Ui.S(54), Ui.TextWidth(_cTitleCap.Text ?? "", _cTitleCap.Font) + Ui.S(4));
+            _cTitleCap.SetBounds(Ui.S(16), trY + Ui.S(4), titleCapW, Ui.S(28));
+            int chBtn = Math.Max(Ui.S(52), btnTitleChange.PreferredWidth(18));
+            int titleX = Ui.S(16) + titleCapW + Ui.S(6);
+            lblTitle.SetBounds(titleX, trY + Ui.S(4), Math.Max(Ui.S(40), w - titleX - Ui.S(16) - chBtn - Ui.S(6)), Ui.S(28));
+            btnTitleChange.SetBounds(w - Ui.S(16) - chBtn, trY + Ui.S(6), chBtn, Ui.S(26));
+            FitTitleFont();
+
+            int colW = (w - Ui.S(32) - Ui.S(10)) / 2;
+            // 战斗属性 4 行必须停在底部「当前称号」行之上（trY），否则 OVL/杀敌数两行被标题行盖住无法编辑
+            int combatAvail = Math.Max(Ui.S(120), trY - rowY - Ui.S(2));
+            int rowStep = Math.Max(Ui.S(36), Math.Min(Ui.S(56), combatAvail / 4));
+            int fieldH = Math.Max(Ui.S(22), Math.Min(Ui.S(34), rowStep - Ui.S(18)));
+            for (int i = 0; i < 8; i++)
+            {
+                int col = i % 2, row = i / 2;
+                int x = Ui.S(16) + col * (colW + Ui.S(10));
+                int y = rowY + row * rowStep;
+                _cCombatCaptions[i].SetBounds(x, y, colW, Ui.S(15));
+                _cCombatFields[i].SetBounds(x, y + Ui.S(16), colW, fieldH);
+                PlaceNumberInHost(_cCombatFields[i], FindNumberInHost(_cCombatFields[i]), Ui.S(10), Ui.S(5));
+            }
+
+            _cFoot.SetBounds(0, h - footH, w, footH);
+            _cFootLine.SetBounds(0, 0, w, 1);
+            int discW = Math.Max(Ui.S(56), _cBtnDiscard.PreferredWidth(22));
+            int saveW = Math.Max(Ui.S(112), _cBtnSave.PreferredWidth(24));
+            _cBtnSave.SetBounds(w - Ui.S(16) - saveW, Ui.S(5), saveW, Ui.S(32));
+            _cBtnDiscard.SetBounds(w - Ui.S(16) - saveW - Ui.S(7) - discW, Ui.S(5), discW, Ui.S(32));
+            int hintW = Math.Max(0, _cBtnDiscard.Left - Ui.S(10) - Ui.S(16));
+            _cFootHint.Visible = hintW >= Ui.S(120);
+            if (_cFootHint.Visible) _cFootHint.SetBounds(Ui.S(16), Ui.S(3), hintW, Ui.S(36));
+        }
+
+        private void LayoutCharacterContentCompact(int w, int h)
+        {
+            _cSubTabs.Gap = 16; _cSubTabs.PadLeft = 14;
+            _cSubTabs.SetBounds(0, 0, w, Ui.S(42));
+            _cSubTabs.Invalidate();
+            int eqAllW = Math.Max(Ui.S(96), btnGetAllEquip.PreferredWidth(20));
+            btnGetAllEquip.SetBounds(w - Ui.S(14) - eqAllW, Ui.S(6), eqAllW, Ui.S(30));
+            int hostH = Math.Max(Ui.S(80), h - Ui.S(42));
+            _cContentHost.SetBounds(0, Ui.S(42), w, hostH);
+            ClipToCardInterior(_cSubTabs, true);
+            ClipToCardInterior(_cContentHost);
+            int PW = w, PH = hostH;
+            for (int i = 0; i < _cPanes.Length; i++) _cPanes[i].SetBounds(0, 0, PW, PH);
             LayoutStatsPane(PW, PH);
             LayoutEquipPane(PW, PH);
             LayoutArtesPane(PW, PH);
@@ -741,10 +951,20 @@ namespace TOAHEX
                 int w = Ui.TextWidth(_cBaseCaps[i].Text, _cBaseCaps[i].Font) + Ui.S(6);
                 if (w > baseCapW) baseCapW = w;
             }
-            // 5 行基础数值 + 1 行状态（CHAR_STATUS）；高度不足时压缩行距
+            // 5 行基础数值 + 状态（CHAR_STATUS 7 个勾选：按文字宽度流式排布，中/日 4+3、英文 3+4）
+            // 状态区宽度与行数先算出来，再据此压缩上方行距，保证最小窗口高度下也不越界
+            int stCapW = Math.Max(Ui.S(30), Ui.TextWidth(_cStatusCap.Text ?? "", _cStatusCap.Font) + Ui.S(6));
+            int chipsX = Ui.S(18) + stCapW + Ui.S(8);
+            int chipsW = Math.Max(Ui.S(160), leftW2 - chipsX);
+            Font stFont;
+            int[] stItemW, stSlotW;
+            int stRows;
+            PlanStatusChips(chipsW, out stFont, out stItemW, out stSlotW, out stRows);
+            int stRowH = Ui.S(24);
+            int statusH = Ui.S(4) + Math.Max(2, stRows) * stRowH;
             int rowStep = Ui.S(48);
-            if (Ui.S(46) + 5 * rowStep + Ui.S(34) > PH)
-                rowStep = Math.Max(Ui.S(34), (PH - Ui.S(46) - Ui.S(34)) / 5);
+            if (Ui.S(46) + 5 * rowStep + statusH > PH)
+                rowStep = Math.Max(Ui.S(34), (PH - Ui.S(46) - statusH) / 5);
             int baseFx = Ui.S(18) + baseCapW + Ui.S(6);
             for (int i = 0; i < 5; i++)
             {
@@ -754,8 +974,17 @@ namespace TOAHEX
                 PlaceNumberInHost(_cBaseFields[i], FindNumberInHost(_cBaseFields[i]), Ui.S(10), Ui.S(8));
             }
             int sy = Ui.S(46) + 5 * rowStep;
-            _cStatusCap.SetBounds(Ui.S(18), sy, baseCapW, Ui.S(34));
-            _cStatusSel.SetBounds(baseFx, sy, Math.Max(Ui.S(100), leftW2 - baseFx), Ui.S(34));
+            _cStatusCap.SetBounds(Ui.S(18), sy + Ui.S(2), stCapW, Ui.S(22));
+            int cx = chipsX, cy = sy + Ui.S(2);
+            for (int i = 0; i < _cStatusChk.Length; i++)
+            {
+                var chk = _cStatusChk[i];
+                if (chk == null) continue;
+                if (cx > chipsX && cx - chipsX + stSlotW[i] > chipsW) { cx = chipsX; cy += stRowH; }
+                chk.Font = stFont;
+                chk.SetBounds(cx, cy, stItemW[i], Ui.S(22));
+                cx += stSlotW[i];
+            }
 
             _cStatsGrowthCap.SetBounds(rightX, Ui.S(14), Ui.S(200), Ui.S(18));
             _cStatsGrowthLine.SetBounds(rightX + Ui.S(116), Ui.S(23), Math.Max(10, rightW - Ui.S(116)), 1);
@@ -775,9 +1004,69 @@ namespace TOAHEX
             _cStatsHint.SetBounds(rightX, hintY, rightW, Math.Max(Ui.S(34), PH - hintY - Ui.S(6)));
         }
 
+        /// <summary>
+        /// 规划状态勾选框的流式排布（只计算不排版）：按文字宽度换行，优先 11.5px 两行；
+        /// 英文长词放不下时逐级缩小字号，仍超过两行则返回最少行数方案（最多 3 行，布局侧据此压缩行距）。
+        /// </summary>
+        private void PlanStatusChips(int width, out Font font, out int[] itemW, out int[] slotW, out int rows)
+        {
+            int n = _cStatusChk.Length;
+            int boxGap = Ui.S(24);   // 勾选框 2+16+7（与 UiSwitch.CheckStyle 绘制一致）
+            int gap = Ui.S(6);
+            int extra = Ui.S(2);
+            float[] sizes = { 11.5f, 11f, 10.5f, 10f, 9.5f, 9f };
+
+            Font bestFont = null;
+            int[] bestItem = null, bestSlot = null;
+            int bestRows = int.MaxValue;
+            for (int s = 0; s < sizes.Length; s++)
+            {
+                var f = Ui.Font(sizes[s], false);
+                var iw = new int[n];
+                var sw = new int[n];
+                int r = 1, cur = 0;
+                bool fits = true;
+                for (int i = 0; i < n; i++)
+                {
+                    string txt = _cStatusChk[i] != null ? (_cStatusChk[i].Text ?? "") : "";
+                    iw[i] = boxGap + Ui.TextWidth(txt, f) + extra;
+                    sw[i] = iw[i] + gap;
+                    if (sw[i] > width) { fits = false; break; }
+                    if (i > 0 && cur + sw[i] > width) { r++; cur = 0; }
+                    cur += sw[i];
+                }
+                if (!fits) continue;
+                if (r <= 2) { font = f; itemW = iw; slotW = sw; rows = r; return; }
+                if (r < bestRows) { bestRows = r; bestFont = f; bestItem = iw; bestSlot = sw; }
+            }
+            if (bestFont != null)
+            {
+                font = bestFont; itemW = bestItem; slotW = bestSlot; rows = bestRows;
+                return;
+            }
+            // 兜底（理论到不了）：最小字号逐项排，超宽项允许省略号
+            var bf = Ui.Font(9f, false);
+            font = bf; itemW = new int[n]; slotW = new int[n]; rows = 1;
+            int c2 = 0;
+            for (int i = 0; i < n; i++)
+            {
+                string txt = _cStatusChk[i] != null ? (_cStatusChk[i].Text ?? "") : "";
+                itemW[i] = Math.Min(width, boxGap + Ui.TextWidth(txt, bf) + extra);
+                slotW[i] = itemW[i] + gap;
+                if (i > 0 && c2 + slotW[i] > width) { rows++; c2 = 0; }
+                c2 += slotW[i];
+            }
+        }
+
         private void LayoutEquipPane(int PW, int PH)
         {
-            int noteH = PH < Ui.S(340) ? Ui.S(40) : Ui.S(48);
+            // 提示条高度按当前语言文字实测算（英文提示折 3 行，固定 40/48px 会裁掉末行）
+            int noteW = Math.Max(Ui.S(120), PW - Ui.S(24));
+            int noteH = _cEquipNote != null ? _cEquipNote.PreferredHeight(noteW) : Ui.S(40);
+            if (noteH < Ui.S(40)) noteH = Ui.S(40);
+            // 至少为 5 行保留 44px；极端矮窗口下优先不压叠（正常最小窗口 640×301 下实测高度远小于上限）
+            int maxNoteH = Math.Max(Ui.S(40), PH - Ui.S(4) - 5 * Ui.S(44) - Ui.S(8));
+            if (noteH > maxNoteH) noteH = maxNoteH;
             int rowH = Math.Max(Ui.S(44), Math.Min(Ui.S(64), (PH - noteH - Ui.S(16) - Ui.S(4)) / 5));
             for (int i = 0; i < 5; i++)
             {
@@ -1078,6 +1367,13 @@ namespace TOAHEX
             {
                 _cStatusCap.Text = Lang.T("状态", "状態");
                 _cStatusCap.Invalidate();
+            }
+            for (int i = 0; i < _cStatusChk.Length; i++)
+            {
+                var chk = _cStatusChk[i];
+                if (chk == null) continue;
+                chk.Text = Lang.T(CHAR_STATUS_NAMES_CN[i + 1], CHAR_STATUS_NAMES_JP[i + 1]);
+                chk.Invalidate();
             }
         }
 

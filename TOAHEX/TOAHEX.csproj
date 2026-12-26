@@ -54,6 +54,7 @@
     <Compile Include="Core\ItemIcons.cs" />
     <Compile Include="Core\LanguageConfig.cs" />
     <Compile Include="Core\Lang.cs" />
+    <Compile Include="Core\UiSettings.cs" />
 
     <!-- 数据层：Database/ -->
     <Compile Include="Database\DatDataLoader.cs" />
@@ -88,6 +89,7 @@
     <Compile Include="Form\Theme\UiWidgets.cs" />
     <Compile Include="Form\Theme\UiAnim.cs" />
     <Compile Include="Form\Theme\UiMenuPopup.cs" />
+    <Compile Include="Form\Theme\UiPager.cs" />
     <Compile Include="Form\Theme\UiDialogKit.cs" />
     <Compile Include="Form\Theme\UiMessageBox.cs" />
     <Compile Include="Form\Theme\UiFileDialog.cs" />
@@ -96,6 +98,7 @@
     <Compile Include="Form\EquipSelectForm.cs" />
     <Compile Include="Form\TitleSelectForm.cs" />
     <Compile Include="Form\ConvertPs2Form.cs" />
+    <Compile Include="Form\SplashForm.cs" />
     <Compile Include="Properties\AssemblyInfo.cs" />
   </ItemGroup>
   <ItemGroup>

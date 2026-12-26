@@ -14,6 +14,7 @@ namespace TOAHEX
         public string ChipText = "";
         public int ChipState = 0; // 0 未载入 1 正常 2 未保存
         public Rectangle ChipRect = Rectangle.Empty;
+        public bool CompactMode;   // 窄窗口：隐藏品牌 Logo，给导航/操作让出宽度
         public const float LogoHeight = 48f;
 
         public UiTopBar()
@@ -78,23 +79,26 @@ namespace TOAHEX
             Ui.HLine(g, 0, Width, 0.5f, Color.FromArgb(14, 255, 255, 255));
             Ui.HLine(g, 0, Width, Height - 1, Color.FromArgb(140, 5, 15, 11));
 
-            // 左上角 Logo（只显示图片，不配文字）。高度按 48px 设计，宽度随比例；过高时限制最大宽度。
+            // 左上角 Logo（只显示图片，不配文字）。高度按 48px 设计，宽随比例；窄窗口隐藏以腾出导航与按钮空间。
             float lh = Ui.SF(LogoHeight), lw;
-            if (BrandLogo != null && BrandLogo.Width > 0 && BrandLogo.Height > 0)
+            if (!CompactMode)
             {
-                lw = lh * BrandLogo.Width / BrandLogo.Height;
-                float maxW = Ui.SF(150f);
-                if (lw > maxW) { lw = maxW; lh = lw * BrandLogo.Height / BrandLogo.Width; }
-                var lr = new RectangleF(Ui.SF(14f), (Height - lh) / 2f, lw, lh);
-                var oldMode = g.InterpolationMode; var oldPix = g.PixelOffsetMode;
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                g.DrawImage(BrandLogo, lr);
-                g.InterpolationMode = oldMode; g.PixelOffsetMode = oldPix;
-            }
-            else
-            {
-                DrawEmblem(g, new RectangleF(Ui.SF(14), (Height - Ui.SF(40)) / 2f, Ui.SF(40), Ui.SF(40)));
+                if (BrandLogo != null && BrandLogo.Width > 0 && BrandLogo.Height > 0)
+                {
+                    lw = lh * BrandLogo.Width / BrandLogo.Height;
+                    float maxW = Ui.SF(150f);
+                    if (lw > maxW) { lw = maxW; lh = lw * BrandLogo.Height / BrandLogo.Width; }
+                    var lr = new RectangleF(Ui.SF(14f), (Height - lh) / 2f, lw, lh);
+                    var oldMode = g.InterpolationMode; var oldPix = g.PixelOffsetMode;
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    g.DrawImage(BrandLogo, lr);
+                    g.InterpolationMode = oldMode; g.PixelOffsetMode = oldPix;
+                }
+                else
+                {
+                    DrawEmblem(g, new RectangleF(Ui.SF(14), (Height - Ui.SF(40)) / 2f, Ui.SF(40), Ui.SF(40)));
+                }
             }
 
             // 存档徽标
@@ -173,6 +177,8 @@ namespace TOAHEX
         private readonly List<TabPage> _pages = new List<TabPage>();
         private int _hover = -1;
         public int PillPad = 15;
+        /// <summary>窄窗口模式：不画全部药丸，改为「‹ 当前页 n/N ›」单页翻页导航，点击左右箭头切换页签。</summary>
+        public bool CompactMode;
         /// <summary>页签增删时触发（TOASYS 载入/切回主档会换页签），宿主据此重算导航条宽度与顶栏布局。</summary>
         public event EventHandler PagesChanged;
         /// <summary>用户点击导航药丸、即将切换页签前触发（宿主可在切换前抓取旧页面画面用于过渡动画）。</summary>
@@ -274,6 +280,7 @@ namespace TOAHEX
         {
             Ensure();
             _pills.Clear();
+            if (CompactMode) return;
             float x = Ui.S(3);
             var font = Ui.Font(13f, true);
             for (int i = 0; i < _pages.Count; i++)
@@ -300,6 +307,24 @@ namespace TOAHEX
             bool en = Enabled;
             var font = Ui.Font(13f, true);
             int sel = _tab != null ? _tab.SelectedIndex : -1;
+            if (CompactMode)
+            {
+                // 单页翻页导航：左箭头 | 当前页名 n/N | 右箭头
+                float aw = Ui.SF(28), cy = Height / 2f, s = Ui.SF(4.5f);
+                int cnt = _pages.Count;
+                string lab = (sel >= 0 && sel < cnt) ? LabelOf(_pages[sel]) : "";
+                string txt = cnt > 0 ? lab + "  " + (sel + 1) + "/" + cnt : "";
+                Ui.DrawText(g, txt, font, en ? Ui.NavActiveText : Ui.Hex("#B9C8BE"),
+                    new RectangleF(aw, 0, Math.Max(10, Width - aw * 2), Height), Ui.CenterMid);
+                Color ca = Color.FromArgb(210, 238, 244, 240);
+                Color cl = (sel > 0 && en) ? ca : Color.FromArgb(80, 238, 244, 240);
+                Color cr = (sel >= 0 && sel < cnt - 1 && en) ? ca : Color.FromArgb(80, 238, 244, 240);
+                using (var p = new Pen(cl, Math.Max(1.7f, Ui.SF(2f))) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                    g.DrawLines(p, new[] { new PointF(aw * 0.55f + s * 0.5f, cy - s), new PointF(aw * 0.55f - s * 0.5f, cy), new PointF(aw * 0.55f + s * 0.5f, cy + s) });
+                using (var p = new Pen(cr, Math.Max(1.7f, Ui.SF(2f))) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                    g.DrawLines(p, new[] { new PointF(Width - aw * 0.55f - s * 0.5f, cy - s), new PointF(Width - aw * 0.55f + s * 0.5f, cy), new PointF(Width - aw * 0.55f - s * 0.5f, cy + s) });
+                return;
+            }
             for (int i = 0; i < _pages.Count && i < _pills.Count; i++)
             {
                 var r = _pills[i];
@@ -323,6 +348,12 @@ namespace TOAHEX
 
         private int HitTest(Point p)
         {
+            if (CompactMode)
+            {
+                if (p.X <= Ui.S(30)) return -2; // 上一页
+                if (p.X >= Width - Ui.S(30)) return -3; // 下一页
+                return -1;
+            }
             for (int i = 0; i < _pills.Count && i < _pages.Count; i++)
                 if (_pills[i].Contains(p)) return i;
             return -1;
@@ -346,6 +377,21 @@ namespace TOAHEX
             base.OnMouseDown(e);
             if (!Enabled || _tab == null) return;
             int h = HitTest(e.Location);
+            if (CompactMode)
+            {
+                if (h == -2 || h == -3)
+                {
+                    int n = _tab.TabPages.Count;
+                    int next = _tab.SelectedIndex + (h == -2 ? -1 : 1);
+                    if (next >= 0 && next < n && next != _tab.SelectedIndex)
+                    {
+                        var ps0 = PageSelecting;
+                        if (ps0 != null) { try { ps0(this, EventArgs.Empty); } catch { } }
+                        _tab.SelectedIndex = next;
+                    }
+                }
+                return;
+            }
             if (h >= 0 && h < _tab.TabPages.Count && _tab.SelectedIndex != h)
             {
                 var ps = PageSelecting;

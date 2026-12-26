@@ -11,6 +11,7 @@ namespace TOAHEX
     internal sealed class ConvertDirectionTile : Control
     {
         public bool Active;
+        public bool Beta;                       // 右上角 BETA 角标（功能仍在验证的方向）
         public string LeftBadge = "3DS";
         public string RightBadge = "PS2";
         private bool _hover;
@@ -69,6 +70,19 @@ namespace TOAHEX
                 float hs = Ui.SF(5.5f);
                 g.DrawLine(pen, ax2 - hs, ay - hs, ax2, ay);
                 g.DrawLine(pen, ax2 - hs, ay + hs, ax2, ay);
+            }
+
+            // 右上角 BETA 角标：提示该方向仍在验证
+            if (Beta)
+            {
+                var bf = Ui.Font(9f, true, true);
+                const string bt = "BETA";
+                float bw = Ui.TextWidth(bt, bf) + Ui.SF(14);
+                float bh = Ui.SF(17);
+                var badge = new RectangleF(Width - bw - Ui.SF(10), Ui.SF(8), bw, bh);
+                Ui.FillRound(g, badge, bh / 2f, Ui.Pending);
+                TextRenderer.DrawText(g, bt, bf, Rectangle.Round(badge), Color.White,
+                    TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPrefix);
             }
         }
     }
@@ -147,6 +161,7 @@ namespace TOAHEX
         private enum ResultKind { None, Info, Success, Error }
 
         private ConvertDirectionTile _tileDsToPs2;
+        private ToolTip _betaTip;
         private ConvertDirectionTile _tilePs2ToDs;
         private ConvertDropZone _dropZone;
         private Label _lblTitle;
@@ -189,10 +204,14 @@ namespace TOAHEX
             int tileW = (cw - Ui.S(36) - gap) / 2;
             int tileH = Ui.S(86);
             int tileY = Ui.S(42);
-            _tileDsToPs2 = new ConvertDirectionTile { LeftBadge = "3DS", RightBadge = "PS2", Active = true };
+            _tileDsToPs2 = new ConvertDirectionTile { LeftBadge = "3DS", RightBadge = "PS2", Active = true, Beta = true };
             _tileDsToPs2.SetBounds(Ui.S(18), tileY, tileW, tileH);
             _tileDsToPs2.Click += (s, e) => SelectDirection(Direction.DsToPs2);
             Controls.Add(_tileDsToPs2);
+            _betaTip = new ToolTip();
+            _betaTip.SetToolTip(_tileDsToPs2,
+                LangText("Beta：3DS→PS2 转换仍在验证，转换前请保留原始存档备份",
+                         "Beta：3DS→PS2 変換は検証中。元のセーブを必ずバックアップしてください"));
             _tilePs2ToDs = new ConvertDirectionTile { LeftBadge = "PS2", RightBadge = "3DS", Active = false };
             _tilePs2ToDs.SetBounds(Ui.S(18) + tileW + gap, tileY, tileW, tileH);
             _tilePs2ToDs.Click += (s, e) => SelectDirection(Direction.Ps2ToDs);
@@ -269,6 +288,10 @@ namespace TOAHEX
             if (_lblTitle != null) _lblTitle.Text = LangText("PS2 ↔ 3DS 存档转换", "PS2 ↔ 3DS セーブ変換");
             if (_btnOutDir != null) _btnOutDir.Text = LangText("输出目录…", "出力フォルダ…");
             if (_btnConvert != null) _btnConvert.Text = LangText("开始转换", "変換開始");
+            if (_betaTip != null && _tileDsToPs2 != null)
+                _betaTip.SetToolTip(_tileDsToPs2,
+                    LangText("Beta：3DS→PS2 转换仍在验证，转换前请保留原始存档备份",
+                             "Beta：3DS→PS2 変換は検証中。元のセーブを必ずバックアップしてください"));
             UpdateDirectionUi();
             RenderResult();
             Invalidate(true);

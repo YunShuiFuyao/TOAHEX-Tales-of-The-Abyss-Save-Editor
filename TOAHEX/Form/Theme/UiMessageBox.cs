@@ -15,7 +15,8 @@ namespace TOAHEX
         private readonly Label _lblTitle;
         private readonly Label _lblMessage;
         private readonly Label _lblDetail;
-        private readonly UiButton _btnOk;
+        private readonly UiButton _btnOk, _btnSecondary, _btnCancel;
+        private readonly UiMessageIcon _iconBox;
         private string _detail = "";
 
         public string MessageText
@@ -30,9 +31,10 @@ namespace TOAHEX
             set { _detail = value ?? ""; if (_lblDetail != null) _lblDetail.Text = _detail; }
         }
 
-        private UiMessageBox(string message, string caption, MessageBoxIcon icon)
+        private UiMessageBox(string message, string caption, MessageBoxIcon icon, bool threeButtons = false)
         {
             UiDialogKit.PrepareForm(this, 460, 196);
+            Text = caption ?? "";
 
             _lblTitle = new Label
             {
@@ -77,21 +79,37 @@ namespace TOAHEX
             Color iconColor = icon == MessageBoxIcon.Error || icon == MessageBoxIcon.Stop ? Ui.Danger
                 : icon == MessageBoxIcon.Warning || icon == MessageBoxIcon.Exclamation ? Ui.Pending
                 : Ui.Valid;
-            var iconBox = new UiMessageIcon { IconName = iconName, IconColor = iconColor, BackColor = Color.White };
-            Controls.Add(iconBox);
+            _iconBox = new UiMessageIcon { IconName = iconName, IconColor = iconColor, BackColor = Color.White };
+            Controls.Add(_iconBox);
 
             _btnOk = new UiButton
             {
                 Kind = UiButtonKind.Primary,
                 Text = Lang.T("确定", "OK"),
-                DialogResult = DialogResult.OK
             };
             Controls.Add(_btnOk);
-
-            AcceptButton = _btnOk;
-            CancelButton = _btnOk;
-            Shown += (s, e) => { try { _btnOk.Focus(); } catch { } };
-            LayoutControls(iconBox);
+            if (threeButtons)
+            {
+                // 三选一（保存 / 不保存 / 取消）：主按钮在最左，取消在最右（沿用应用内对话框按钮顺序）
+                _btnOk.DialogResult = DialogResult.Yes;
+                _btnSecondary = new UiButton { Kind = UiButtonKind.Outline, Text = "" };
+                _btnSecondary.DialogResult = DialogResult.No;
+                Controls.Add(_btnSecondary);
+                _btnCancel = new UiButton { Kind = UiButtonKind.Soft, Text = Lang.T("取消", "キャンセル") };
+                _btnCancel.DialogResult = DialogResult.Cancel;
+                Controls.Add(_btnCancel);
+                AcceptButton = _btnOk;
+                CancelButton = _btnCancel;
+                Shown += (s, e) => { try { _btnOk.Focus(); } catch { } };
+            }
+            else
+            {
+                _btnOk.DialogResult = DialogResult.OK;
+                AcceptButton = _btnOk;
+                CancelButton = _btnOk;
+                Shown += (s, e) => { try { _btnOk.Focus(); } catch { } };
+            }
+            LayoutControls(_iconBox);
         }
 
         private void LayoutControls(Control iconBox)
@@ -128,7 +146,22 @@ namespace TOAHEX
             _lblMessage.SetBounds(tx, msgTop, textW, msgH);
             _lblDetail.SetBounds(tx, detailTop, textW, detailH);
             _lblDetail.Visible = hasDetail;
-            _btnOk.SetBounds(w - pad - bw, h - Ui.S(14) - bh, bw, bh);
+            int btnY = h - Ui.S(14) - bh;
+            if (_btnCancel != null)
+            {
+                int gap = Ui.S(8);
+                int wCancel = Math.Max(Ui.S(84), _btnCancel.PreferredWidth(22));
+                int wNo = Math.Max(Ui.S(84), _btnSecondary.PreferredWidth(22));
+                int wYes = Math.Max(Ui.S(84), _btnOk.PreferredWidth(22));
+                int xRight = w - pad;
+                _btnCancel.SetBounds(xRight - wCancel, btnY, wCancel, bh);
+                _btnSecondary.SetBounds(xRight - wCancel - gap - wNo, btnY, wNo, bh);
+                _btnOk.SetBounds(xRight - wCancel - gap - wNo - gap - wYes, btnY, wYes, bh);
+            }
+            else
+            {
+                _btnOk.SetBounds(w - pad - bw, btnY, bw, bh);
+            }
         }
 
         protected override void OnPaint(PaintEventArgs e)
@@ -156,7 +189,25 @@ namespace TOAHEX
             using (var dlg = new UiMessageBox(message, caption, icon))
             {
                 dlg.DetailText = detail;
-                dlg.LayoutControls(dlg.Controls.OfType<UiMessageIcon>().FirstOrDefault());
+                dlg.LayoutControls(dlg._iconBox);
+                return dlg.ShowDialog(owner);
+            }
+        }
+
+        /// <summary>
+        /// 关闭前未保存提示（保存 / 不保存 / 取消）。
+        /// 返回 Yes=保存，No=不保存直接关闭，Cancel=取消关闭（含直接点窗口 ×）。
+        /// </summary>
+        public static DialogResult ShowSavePrompt(IWin32Window owner, string message, string caption, string detail,
+            string saveText, string discardText, string cancelText)
+        {
+            using (var dlg = new UiMessageBox(message, caption, MessageBoxIcon.Warning, true))
+            {
+                dlg._btnOk.Text = saveText ?? Lang.T("保存", "保存");
+                dlg._btnSecondary.Text = discardText ?? Lang.T("不保存", "保存しない");
+                dlg._btnCancel.Text = cancelText ?? Lang.T("取消", "キャンセル");
+                dlg.DetailText = detail;
+                dlg.LayoutControls(dlg._iconBox);
                 return dlg.ShowDialog(owner);
             }
         }

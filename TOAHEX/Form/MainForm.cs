@@ -83,6 +83,9 @@ namespace TOAHEX
             if (int.TryParse(Environment.GetEnvironmentVariable("TOAHEX_CHARSEL"), out idx)
                 && cmbCharSelect != null && idx >= 0 && idx < cmbCharSelect.Items.Count)
                 cmbCharSelect.SelectedIndex = idx;
+            if (int.TryParse(Environment.GetEnvironmentVariable("TOAHEX_ITEMCAT"), out idx)
+                && cmbItemCategory != null && idx >= 0 && idx < cmbItemCategory.Items.Count)
+                cmbItemCategory.SelectedIndex = idx;
             if (int.TryParse(Environment.GetEnvironmentVariable("TOAHEX_STORYSUB"), out idx)
                 && idx >= 0 && idx < subStoryTab.TabPages.Count)
                 subStoryTab.SelectedIndex = idx;
@@ -149,11 +152,13 @@ namespace TOAHEX
                         UiLog("NEWFEAT drop 开 checked=" + chkDropRate.Checked + " flag=" + _saveData.ReadGlobalFlag(SaveOffsets.GLOBAL_FLAG_DROP_RATE_100));
                         chkDropRate.Checked = false; // 写回关：flag 应变 0
                         UiLog("NEWFEAT drop after uncheck flag=" + _saveData.ReadGlobalFlag(SaveOffsets.GLOBAL_FLAG_DROP_RATE_100));
-                        // 2) 状态：读 Poison 样本 → 下拉应=中毒(2)；改成 石化(4) → 字节 0x08
+                        // 2) 状态：读 Poison 样本 → 勾选应=中毒；再勾石化 → 位图叠加；取消中毒 → 仅剩石化(0x08)
                         LoadSaveFile(Path.Combine(root, @"角色状态\Poison\TOA_002"));
-                        UiLog("NEWFEAT status poison sel=" + cmbCharStatus.SelectedIndex + " byte=" + _saveData.ReadU8(_saveData.GetCharBaseOffset(1) + SaveOffsets.CHAR_STATUS));
-                        cmbCharStatus.SelectedIndex = 4;
-                        UiLog("NEWFEAT status set 4 byte=" + _saveData.ReadU8(_saveData.GetCharBaseOffset(1) + SaveOffsets.CHAR_STATUS));
+                        UiLog("NEWFEAT status poison checks=" + StatusCheckedMask() + " byte=" + _saveData.ReadU8(_saveData.GetCharBaseOffset(1) + SaveOffsets.CHAR_STATUS));
+                        _cStatusChk[3].Checked = true;
+                        UiLog("NEWFEAT status +petrify checks=" + StatusCheckedMask() + " byte=" + _saveData.ReadU8(_saveData.GetCharBaseOffset(1) + SaveOffsets.CHAR_STATUS));
+                        _cStatusChk[1].Checked = false;
+                        UiLog("NEWFEAT status petrify only checks=" + StatusCheckedMask() + " byte=" + _saveData.ReadU8(_saveData.GetCharBaseOffset(1) + SaveOffsets.CHAR_STATUS));
                         // 3) 发型：短=1/1/1 长=0/0/0；双击切换
                         LoadSaveFile(Path.Combine(root, @"长发短发\短发\TOA_000"));
                         UiLog("NEWFEAT hair 短 short=" + IsLukeShortHair() + " hdr8C=" + _saveData.ReadU32(SaveOffsets.HEADER_LUKE_HAIR_FLAG) + " var152=" + _saveData.ReadU32(SaveOffsets.SCRIPT_VARS + 152 * 8) + " text=" + (_stHairItem != null ? _stHairItem.Text : "null"));
@@ -171,7 +176,7 @@ namespace TOAHEX
                             + " var152=" + _saveData.ReadU32(SaveOffsets.SCRIPT_VARS + 152 * 8) + "/" + BitConverter.ToUInt32(refLong, 0x3065));
                         // 5) 状态：把 Normal 切成"中毒"，应与 Poison 样本状态字节 + var774 一致
                         LoadSaveFile(Path.Combine(root, @"角色状态\Normal\TOA_000"));
-                        cmbCharStatus.SelectedIndex = 2;
+                        SetCharStatusIndex(2);
                         byte[] refPois = File.ReadAllBytes(Path.Combine(root, @"角色状态\Poison\TOA_002"));
                         int fx = SaveOffsets.SCRIPT_VAR_ENTRY_BASE + SaveOffsets.SCRIPT_VAR_STATUS_FX * 8;
                         UiLog("NEWFEAT poison vs ref: 858=" + _saveData.ReadU8(_saveData.GetCharBaseOffset(1) + SaveOffsets.CHAR_STATUS) + "/" + refPois[0x858]
@@ -190,7 +195,7 @@ namespace TOAHEX
                             for (int ci = 0; ci < 7; ci++)
                             {
                                 cmbCharSelect.SelectedIndex = ci;
-                                cmbCharStatus.SelectedIndex = ci % 7 + 1;
+                                SetCharStatusIndex(ci % 7 + 1);
                                 int off1 = _saveData.GetCharBaseOffset(ci + 1) + SaveOffsets.CHAR_STATUS;
                                 byte want = (byte)CHAR_STATUS_BITS[ci % 7 + 1];
                                 byte got = _saveData.ReadU8(off1);
@@ -432,7 +437,7 @@ namespace TOAHEX
 #if DEBUG
             // 自检：maxlevel=全角色满级后字段一致性；growth=等级+1按成长值重算（只写内存不保存，日志见 TOAHEX_UI_DEBUG）
             string selfTest = Environment.GetEnvironmentVariable("TOAHEX_SELFTEST");
-            if (selfTest == "maxlevel" || selfTest == "growth")
+            if (selfTest == "maxlevel" || selfTest == "growth" || selfTest == "status" || selfTest == "toasysreset")
             {
                 var ts = new System.Windows.Forms.Timer { Interval = 1400 };
                 ts.Tick += (s5, e5) =>
@@ -440,7 +445,27 @@ namespace TOAHEX
                     ts.Stop();
                     try
                     {
-                        if (_saveData != null && _saveData.Type == SaveType.ToaXxx)
+                        if (selfTest == "toasysreset")
+                        {
+                            // 验证「取消勾选」会先弹确认框且默认按“否”时不改档
+                            if (_saveData != null && _saveData.Type == SaveType.Toasys)
+                            {
+                                uint before = _saveData.ReadU32(SaveOffsets.TOASYS_CLEAR_COUNT);
+                                var killer = new System.Windows.Forms.Timer { Interval = 1200 };
+                                killer.Tick += (a, b) =>
+                                {
+                                    killer.Stop();
+                                    try { SendKeys.SendWait("{ESC}"); } catch { }
+                                };
+                                killer.Start();
+                                chkSoundTest.Checked = false;
+                                killer.Stop();
+                                UiLog("SELFTEST toasysreset before=" + before
+                                    + " after=" + _saveData.ReadU32(SaveOffsets.TOASYS_CLEAR_COUNT)
+                                    + " checked=" + chkSoundTest.Checked);
+                            }
+                        }
+                        else if (_saveData != null && _saveData.Type == SaveType.ToaXxx)
                         {
                             int b = _saveData.GetCharBaseOffset(1);
                             if (selfTest == "maxlevel")
@@ -462,7 +487,7 @@ namespace TOAHEX
                                     + " luck=" + _saveData.ReadU32(b + SaveOffsets.CHAR_LUCK_TOTAL)
                                     + " level=" + (_saveData.ReadU32(b + SaveOffsets.CHAR_LEVEL) & 0xFF));
                             }
-                            else
+                            else if (selfTest == "growth")
                             {
                                 int tBefore = (int)_saveData.ReadU32(b + SaveOffsets.CHAR_BASE_PATK);
                                 int dBefore = (int)_saveData.ReadU32(b + SaveOffsets.CHAR_BASE_PDEF);
@@ -477,6 +502,36 @@ namespace TOAHEX
                                     + " defBase10=" + _saveData.ReadU32(b + SaveOffsets.CHAR_FATK)
                                     + " spAtkBase10=" + _saveData.ReadU32(b + SaveOffsets.CHAR_PDEF)
                                     + " lv=" + _saveData.ReadU32(b + SaveOffsets.CHAR_LEVEL));
+                            }
+                            else
+                            {
+                                // 状态多选自检：勾选中毒 → 0x02；再加石化 → 0x0A（保留已有位）；取消中毒 → 0x08；全取消 → 0x00
+                                int off = b + SaveOffsets.CHAR_STATUS;
+                                int fxOff = SaveOffsets.SCRIPT_VAR_ENTRY_BASE + SaveOffsets.SCRIPT_VAR_STATUS_FX * 8;
+                                _cStatusChk[1].Checked = true;
+                                UiLog("SELFTEST status poison byte=" + _saveData.ReadU8(off) + " fx=" + _saveData.ReadU16(fxOff)
+                                    + "/" + _saveData.ReadU16(fxOff + 2) + "/" + _saveData.ReadU32(fxOff + 4));
+                                _cStatusChk[3].Checked = true;
+                                UiLog("SELFTEST status +petrify byte=" + _saveData.ReadU8(off) + " fxHigh=" + _saveData.ReadU16(fxOff + 2));
+                                _cStatusChk[1].Checked = false;
+                                UiLog("SELFTEST status petrify byte=" + _saveData.ReadU8(off));
+                                foreach (Language lang in new[] { Language.EN, Language.JP, Language.CN })
+                                {
+                                    LanguageConfig.Current = lang;
+                                    Application.DoEvents();
+                                    var names = new System.Text.StringBuilder();
+                                    for (int i = 0; i < _cStatusChk.Length; i++)
+                                    {
+                                        if (i > 0) names.Append('/');
+                                        names.Append(_cStatusChk[i] != null ? _cStatusChk[i].Text : "");
+                                    }
+                                    UiLog("SELFTEST status lang=" + lang + " byte=" + _saveData.ReadU8(off)
+                                        + " checks=" + StatusCheckedMask() + " text=" + names);
+                                }
+                                for (int i = 0; i < _cStatusChk.Length; i++)
+                                    if (_cStatusChk[i] != null && _cStatusChk[i].Checked) _cStatusChk[i].Checked = false;
+                                UiLog("SELFTEST status cleared byte=" + _saveData.ReadU8(off) + " fx=" + _saveData.ReadU16(fxOff)
+                                    + "/" + _saveData.ReadU16(fxOff + 2) + "/" + _saveData.ReadU32(fxOff + 4));
                             }
                         }
                     }
@@ -596,11 +651,98 @@ namespace TOAHEX
                 };
                 t3.Start();
             }
+            // 自检：改动 1 项后自动触发关闭，验证未保存提示（外部脚本点击 保存/不保存/取消）
+            if (Environment.GetEnvironmentVariable("TOAHEX_CLOSE_TEST") == "1")
+            {
+                var tClose = new System.Windows.Forms.Timer { Interval = 1500 };
+                tClose.Tick += (sC, eC) =>
+                {
+                    tClose.Stop();
+                    try
+                    {
+                        if (_saveData != null && numGald.Value < numGald.Maximum) numGald.Value = numGald.Value + 1;
+                        UiLog("CLOSETEST before close dirty=" + (_saveData != null && _saveData.Dirty));
+                        Close();
+                        UiLog("CLOSETEST after close dirty=" + (_saveData != null && _saveData.Dirty) + " visible=" + Visible);
+                    }
+                    catch (Exception ex) { UiLog("CLOSETEST err " + ex); }
+                };
+                tClose.Start();
+            }
 #endif
             LanguageConfig.LanguageChanged += OnLanguageChanged;
             // 全局捕获滚轮消息：悬停背包"数量"列滚动滚轮直接增减该道具数量
             _itemWheelFilter = new ItemWheelFilter(this);
             Application.AddMessageFilter(_itemWheelFilter);
+        }
+
+        /// <summary>
+        /// 关闭窗口前若存档有未保存更改：弹出「保存 / 不保存 / 取消」三选一提示。
+        /// 保存失败或选择取消则留在主窗口；选择不保存直接关闭（不写盘）。
+        /// </summary>
+        protected override void OnFormClosing(FormClosingEventArgs e)
+        {
+            if (_saveData != null
+                && e.CloseReason != CloseReason.WindowsShutDown
+                && e.CloseReason != CloseReason.TaskManagerClosing)
+            {
+                // 全局页共享数值编辑器可能还有未提交输入，先提交再判断 Dirty
+                if (_gEditingTile != null) CommitGlobalNumberEdit();
+                if (_saveData.Dirty && !IsAutomatedCloseNoPrompt())
+                {
+                    string detail = "";
+                    try
+                    {
+                        string path = _saveData.FilePath ?? "";
+                        if (!string.IsNullOrEmpty(path))
+                            detail = LangText("文件", "ファイル") + ": " + Path.GetFileName(path);
+                    }
+                    catch { }
+                    var ans = UiMessageBox.ShowSavePrompt(this,
+                        LangText("存档已修改但尚未保存。\n关闭前是否保存更改？", "セーブデータに未保存の変更があります。\n閉じる前に保存しますか？"),
+                        LangText("未保存的更改", "未保存の変更"),
+                        detail,
+                        LangText("保存", "保存"),
+                        LangText("不保存", "保存しない"),
+                        LangText("取消", "キャンセル"));
+                    if (ans == DialogResult.Cancel || ans == DialogResult.None)
+                    {
+                        e.Cancel = true;
+                    }
+                    else if (ans == DialogResult.Yes)
+                    {
+                        if (!TrySaveBeforeClose()) e.Cancel = true;
+                    }
+                    // DialogResult.No：不保存，直接关闭
+                }
+            }
+            base.OnFormClosing(e);
+        }
+
+        /// <summary>自动化自检（巡游/自检脚本）收尾关闭时不弹交互提示，避免脚本挂起。</summary>
+        private static bool IsAutomatedCloseNoPrompt()
+        {
+            if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("TOAHEX_SELFTEST"))) return true;
+            if (Environment.GetEnvironmentVariable("TOAHEX_TOUR") == "1") return true;
+            return false;
+        }
+
+        /// <summary>关闭前保存（不弹保存成功框；失败时弹错误并返回 false 取消关闭）。</summary>
+        private bool TrySaveBeforeClose()
+        {
+            if (_saveData == null) return true;
+            try
+            {
+                if (_gEditingTile != null) CommitGlobalNumberEdit();
+                _saveData.Save();
+                UpdateStatusBar();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                UiMessageBox.Show(this, string.Format(LangText("保存文件时出错：\n{0}", "保存ファイル時エラー：\n{0}"), ex.Message), LangText("错误", "エラー"), MessageBoxIcon.Error);
+                return false;
+            }
         }
 
         protected override void OnFormClosed(FormClosedEventArgs e)
@@ -728,6 +870,7 @@ namespace TOAHEX
             menuToolsCharName.Text = LangText("更改角色名…", "キャラ名変更…");
             menuToolsConvertPs2.Text = LangText("PS2 ↔ 3DS 存档转换…", "PS2 ↔ 3DS セーブ変換…");
             menuToolsBackupSave.Text = LangText("保存时备份存档（生成 .bak）", "保存時にバックアップ作成（.bak）");
+            if (menuToolsCompactResize != null) menuToolsCompactResize.Text = LangText("允许小窗口紧凑布局", "小ウィンドウ表示を許可");
             if (_saveData == null)
                 statusLabel.Text = LangText("未加载存档", "セーブ未読み込み");
 
@@ -745,7 +888,7 @@ namespace TOAHEX
             subTabTitle.Text = LangText("称号", "称号");
 
             lblItemWheelHint.Text = LangText("悬停数量列滚动滚轮调整数量（Ctrl×10）", "数量列にカーソルを合わせホイールで調整（Ctrl×10）");
-            btnAllItemsMax.Text = LangText("所有道具全满", "全アイテム最大");
+            btnAllItemsMax.Text = LangText("所有道具补至上限", "全アイテムを上限まで補充");
             ApplyGradeShopTexts();
             RelocalizeDynamicLists();
 
@@ -1138,7 +1281,11 @@ namespace TOAHEX
         /// <summary>新建初始存档：点击后先选择平台（3DS / PS2），再把对应内嵌初始模板写到用户指定路径并载入。</summary>
         private void menuToolsNewInitial_Click(object sender, EventArgs e)
         {
+#if DEBUG
             string forcedTarget = Environment.GetEnvironmentVariable("TOAHEX_NEWINITIAL_TARGET");
+#else
+            string forcedTarget = null;   // 调试直写路径只在 DEBUG 构建开放
+#endif
             bool ps2;
             if (!string.IsNullOrEmpty(forcedTarget))
             {
@@ -1321,7 +1468,11 @@ namespace TOAHEX
             try
             {
                 // DEBUG 自检：指定目标路径时跳过另存为对话框，便于自动化验证写入
+#if DEBUG
                 string target = Environment.GetEnvironmentVariable("TOAHEX_NEWINITIAL_TARGET");
+#else
+                string target = null;
+#endif
                 if (!string.IsNullOrEmpty(target))
                 {
                     withSys = string.Equals(Environment.GetEnvironmentVariable("TOAHEX_NEWINITIAL_WITHSYS"), "1",
@@ -3202,6 +3353,7 @@ namespace TOAHEX
             foreach (var key in _itemCategoryKeys)
                 cmbItemCategory.Items.Add(Lang.T(key));
             cmbItemCategory.SelectedIndex = (idx >= 0 && idx < cmbItemCategory.Items.Count) ? idx : 0;
+            UpdateCategoryButtonState();
         }
 
         /// <summary>切语言后重建支线任务「第 N 页」下拉（构建期文本未被 ApplyCombo 翻到）。</summary>
@@ -3221,8 +3373,16 @@ namespace TOAHEX
             return (i >= 0 && i < _itemCategoryKeys.Count) ? _itemCategoryKeys[i] : "全部";
         }
 
+        /// <summary>类别=「全部」时「补齐本类缺失」与「补齐缺失道具」完全等价，禁用前者避免重复操作。</summary>
+        private void UpdateCategoryButtonState()
+        {
+            if (btnGetCategoryItems == null) return;
+            try { btnGetCategoryItems.Enabled = SelectedCategoryKey() != "全部"; } catch { }
+        }
+
         private void ApplyItemFilter()
         {
+            UpdateCategoryButtonState();
             if (_itemTable == null) return;
             string category = SelectedCategoryKey();
             if (category == null) return;
@@ -3334,7 +3494,7 @@ namespace TOAHEX
                     }
                     applied++;
                 }
-                MessageBox.Show(string.Format(LangText("已保存当前背包状态（{0} 项道具）。", "現在のバッグ状態を保存しました（{0}アイテム）。"), applied), LangText("提示", "情報"), MessageBoxButtons.OK, MessageBoxIcon.Information);
+                MessageBox.Show(string.Format(LangText("已应用当前背包修改（{0} 项道具）——还需点「保存存档」或 Ctrl+S 写入文件。", "バッグ変更を適用しました（{0}アイテム）。「セーブ」または Ctrl+S でファイルに保存してください。"), applied), LangText("提示", "情報"), MessageBoxButtons.OK, MessageBoxIcon.Information);
             }
             catch (Exception ex)
             {
@@ -3715,10 +3875,12 @@ namespace TOAHEX
         }
 
         // 音效测试等通关后菜单 = 通关次数≠0（sub_333800/sub_333174 菜单构建）：
-        // 勾选时若原值为 0 则写 1（保留已有更高值）；取消勾选清 0
+        // 勾选时若原值为 0 则写 1（保留已有更高值）；取消勾选会把累计次数清零，必须二次确认（防误点丢历史次数）。
+        private bool _suppressSoundTestWrite;
+
         private void chkSoundTest_CheckedChanged(object sender, EventArgs e)
         {
-            if (_loading || _saveData == null) return;
+            if (_loading || _suppressSoundTestWrite || _saveData == null) return;
             uint cur = _saveData.ReadU32(SaveOffsets.TOASYS_CLEAR_COUNT);
             if (chkSoundTest.Checked)
             {
@@ -3727,12 +3889,22 @@ namespace TOAHEX
                     _saveData.WriteU32(SaveOffsets.TOASYS_CLEAR_COUNT, 1);
                     SetNumericSafe(numToasysClearCount, 1);
                 }
+                return;
             }
-            else if (cur != 0)
+            if (cur == 0) return;
+            var ans = MessageBox.Show(this,
+                string.Format(LangText("取消勾选会把「累计通关次数（系统）」从 {0} 清为 0，且无法撤销。\n\n如果只是想让菜单重新锁定，可以保留勾选；要精确调整次数请直接改右侧「累计通关次数（系统）」数值。\n\n确定要清零吗？", "チェックを外すと「累計クリア回数（システム）」が {0} から 0 になり、元に戻せません。\n\nメニューを再ロックしたいだけならチェックを残し、回数を変える場合は右の「累計クリア回数（システム）」を直接編集してください。\n\n0 にしてもよろしいですか？"), cur),
+                LangText("确认清零", "リセット確認"),
+                MessageBoxButtons.YesNo, MessageBoxIcon.Warning);
+            if (ans != DialogResult.Yes)
             {
-                _saveData.WriteU32(SaveOffsets.TOASYS_CLEAR_COUNT, 0);
-                SetNumericSafe(numToasysClearCount, 0);
+                _suppressSoundTestWrite = true;
+                try { chkSoundTest.Checked = true; }
+                finally { _suppressSoundTestWrite = false; }
+                return;
             }
+            _saveData.WriteU32(SaveOffsets.TOASYS_CLEAR_COUNT, 0);
+            SetNumericSafe(numToasysClearCount, 0);
         }
 
         // 收集累计全开：0x6C4 起 128B 位图全 FF（byte_53CFE0，含音效曲目等累计解锁）
@@ -4011,6 +4183,7 @@ namespace TOAHEX
                         SetStoryFlag(f, set);
             }
             _saveData.FixChecksum();
+            try { RefreshSideDoneStatus(); } catch { }   // 立即刷新计数/列表，避免看起来没生效
             RefreshSideDoneStatus();
             statusLabel.Text = set
                 ? LangText("已全部完成所有支线任务", "すべてのサブクエストを完了にしました")

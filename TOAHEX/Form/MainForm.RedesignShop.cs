@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Windows.Forms;
@@ -24,6 +24,8 @@ namespace TOAHEX
         private readonly Label[] _dinColPending = new Label[4];
         private readonly UiSwitch[] _dinPendingChecks = new UiSwitch[DinCategoryCount];
         private UiButton _dinClearPendingBtn, _dinMaxAllBtn, _dinGive1Btn, _dinGive10Btn;
+        private UiPager _dinPager, _dinCatPager;
+        private int _dinPage, _dinCatPage;
         private readonly Label[] _dinCatLabels = new Label[DinCategoryCount];
         private readonly UiNumberBox[] _dinPointNums = new UiNumberBox[DinCategoryCount];
         private readonly UiNumberBox[] _dinRankNums = new UiNumberBox[DinCategoryCount];
@@ -169,11 +171,49 @@ namespace TOAHEX
                 "交易品補充＝ID 126~189 を指定数追加（上限 99）。変更後はゲームを完全に終了して読み直すと反映されます。"), 11f, false, Ui.Hex("#8A9690"), Color.White);
             _dinNote.AutoSize = false;
             _dinGridCard.Controls.Add(_dinNote);
+
+            // 小窗口翻页：页 0=委托状态，页 1=分类与交易品（20 类分 2 页）
+            _dinPager = new UiPager { Visible = false, BackColor = Ui.Paper };
+            _dinPager.PageChanged += (s, e) =>
+            {
+                _dinPage = _dinPager.PageIndex;
+                if (_shopPaneDin != null && _shopPaneDin.Width > 100) LayoutDinShopPane(_shopPaneDin.Width, _shopPaneDin.Height);
+            };
+            pane.Controls.Add(_dinPager);
+            _dinPager.BringToFront();
+            _dinCatPager = new UiPager { Visible = false, BackColor = Color.White };
+            _dinCatPager.PageChanged += (s, e) =>
+            {
+                _dinCatPage = _dinCatPager.PageIndex;
+                if (_shopPaneDin != null && _shopPaneDin.Width > 100) LayoutDinShopPane(_shopPaneDin.Width, _shopPaneDin.Height);
+            };
+            _dinGridCard.Controls.Add(_dinCatPager);
+            _dinCatPager.BringToFront();
         }
 
         private void LayoutDinShopPane(int W, int H)
         {
             if (W < 100 || _dinTopCard == null || _dinGridCard == null) return;
+            if (UiSettings.CompactResizeEnabled && (W < Ui.S(1060) || H < Ui.S(500))) { LayoutDinShopCompact(W, H); return; }
+            _dinPager.Visible = false;
+            _dinCatPager.Visible = false;
+            _dinTopCard.Visible = true;
+            _dinGridCard.Visible = true;
+            _dinNote.Visible = true;
+            for (int i = 0; i < DinCategoryCount; i++)
+            {
+                if (_dinCatLabels[i] != null) _dinCatLabels[i].Visible = true;
+                if (_dinPointHosts[i] != null) _dinPointHosts[i].Visible = true;
+                if (_dinRankHosts[i] != null) _dinRankHosts[i].Visible = true;
+                if (_dinPendingChecks[i] != null) _dinPendingChecks[i].Visible = true;
+            }
+            for (int c = 0; c < 4; c++)
+            {
+                if (_dinColCat[c] != null) _dinColCat[c].Visible = true;
+                if (_dinColPoints[c] != null) _dinColPoints[c].Visible = true;
+                if (_dinColRank[c] != null) _dinColRank[c].Visible = true;
+                if (_dinColPending[c] != null) _dinColPending[c].Visible = true;
+            }
             int pad = Ui.S(14);
             int cardW = W - pad * 2;
             int tw = cardW;
@@ -194,7 +234,7 @@ namespace TOAHEX
             _dinGridCard.SetBounds(pad, gy, cardW, gridH);
 
             // 顶部状态卡
-            _dinClearPendingBtn.SetBounds(tw - Ui.S(16) - clearW, Ui.S(9), clearW, Ui.S(30));
+            _dinClearPendingBtn.SetBounds(tw - Ui.S(16) - clearW, Ui.S(6), clearW, Ui.S(32));
             _dinTopTitle.SetBounds(Ui.S(16), Ui.S(12), Math.Max(Ui.S(120), tw - Ui.S(32) - clearW - Ui.S(8)), Ui.S(20));
             _dinStatusLine1.SetBounds(Ui.S(16), s1Y, innerW, s1H);
             _dinStatusLine2.SetBounds(Ui.S(16), s2Y, innerW, s2H);
@@ -251,16 +291,17 @@ namespace TOAHEX
             int b1 = Math.Max(Ui.S(112), _dinGive1Btn.PreferredWidth(20));
             int bm = Math.Max(Ui.S(112), _dinMaxAllBtn.PreferredWidth(20));
             int bx = cw - Ui.S(16);
-            bx -= b10; _dinGive10Btn.SetBounds(bx, Ui.S(8), b10, Ui.S(28));
-            bx -= Ui.S(8) + b1; _dinGive1Btn.SetBounds(bx, Ui.S(8), b1, Ui.S(28));
-            bx -= Ui.S(8) + bm; _dinMaxAllBtn.SetBounds(bx, Ui.S(8), bm, Ui.S(28));
+            // 与其它页 Soft 工具按钮统一 32px 高：28px 高配 12px 粗体时底部留白过窄，文字下缘视觉上像被切掉
+            bx -= b10; _dinGive10Btn.SetBounds(bx, Ui.S(6), b10, Ui.S(32));
+            bx -= Ui.S(8) + b1; _dinGive1Btn.SetBounds(bx, Ui.S(6), b1, Ui.S(32));
+            bx -= Ui.S(8) + bm; _dinMaxAllBtn.SetBounds(bx, Ui.S(6), bm, Ui.S(32));
             _dinGridTitle.SetBounds(Ui.S(16), Ui.S(12), Math.Max(Ui.S(100), bx - Ui.S(24)), Ui.S(20));
 
             int noteH = Ui.S(70);
             int noteY = Math.Max(Ui.S(60), gh - noteH - Ui.S(10));
             _dinNote.SetBounds(Ui.S(16), noteY, cw - Ui.S(32), noteH);
 
-            int gridTop = Ui.S(44);
+            int gridTop = Ui.S(48);   // 按钮底 38px + 10px 间隔（32px 高按钮不再显得下沿被裁）
             int gridBottom = noteY - Ui.S(6);
             int headH = Ui.S(20);
             // 4 列 × 5 行：每行高度可放宽到 32px，数字框宿主 28px（不再挤压 20px 导致原生上下按钮露边/文字发挤），
@@ -322,6 +363,144 @@ namespace TOAHEX
                     UiLog(sb.ToString());
                 }
                 catch { }
+            }
+        }
+
+
+        /// <summary>小窗口：迪恩的店拆为「委托状态 / 分类与交易品」两页；分类网格 2 列×5 行，分 2 页（共 20 类）。</summary>
+        private void LayoutDinShopCompact(int W, int H)
+        {
+            int pad = Ui.S(12), pagerH = Ui.S(34);
+            _dinPager.Visible = true;
+            _dinPager.Labels = new[]
+            {
+                LangText("委托状态", "依頼状況"),
+                LangText("分类与交易品", "分類と交易品"),
+            };
+            _dinPager.PageCount = 2;
+            _dinPager.PageIndex = _dinPage = Math.Max(0, Math.Min(1, _dinPage));
+            _dinPager.SetBounds(pad, Ui.S(4), W - pad * 2, pagerH);
+            _dinPager.BringToFront();
+            int top = Ui.S(4) + pagerH + Ui.S(6);
+            int areaW = W - pad * 2, areaH = Math.Max(Ui.S(140), H - top - Ui.S(6));
+            if (_dinPage == 0)
+            {
+                _dinTopCard.Visible = true; _dinGridCard.Visible = false;
+                _dinCatPager.Visible = false;
+                _dinTopCard.SetBounds(pad, top, areaW, areaH);
+                LayoutDinTopCompact(areaW, areaH);
+            }
+            else
+            {
+                _dinTopCard.Visible = false; _dinGridCard.Visible = true;
+                _dinGridCard.SetBounds(pad, top, areaW, areaH);
+                LayoutDinGridCompact(areaW, areaH);
+            }
+        }
+
+        private void LayoutDinTopCompact(int w, int h)
+        {
+            int clearW = Math.Max(Ui.S(116), _dinClearPendingBtn.PreferredWidth(20));
+            _dinClearPendingBtn.SetBounds(w - Ui.S(16) - clearW, Ui.S(8), clearW, Ui.S(32));
+            _dinTopTitle.SetBounds(Ui.S(16), Ui.S(12), Math.Max(Ui.S(80), w - Ui.S(32) - clearW - Ui.S(8)), Ui.S(20));
+            int innerW = Math.Max(Ui.S(120), w - Ui.S(32));
+            int s1Y = Ui.S(46);
+            int s1H = Math.Max(Ui.S(20), Ui.TextHeightWrapped(_dinStatusLine1.Text ?? "", _dinStatusLine1.Font, innerW) + Ui.S(2));
+            int s2Y = s1Y + s1H + Ui.S(2);
+            int s2H = Math.Max(Ui.S(18), Ui.TextHeightWrapped(_dinStatusLine2.Text ?? "", _dinStatusLine2.Font, innerW) + Ui.S(2));
+            _dinStatusLine1.SetBounds(Ui.S(16), s1Y, innerW, s1H);
+            _dinStatusLine2.SetBounds(Ui.S(16), s2Y, innerW, s2H);
+            int fy = s2Y + s2H + Ui.S(10);
+            int colGap = Ui.S(10);
+            int cellW = Math.Max(Ui.S(80), (w - Ui.S(32) - colGap * 2) / 3);
+            int rowStep = Ui.S(50);
+            for (int k = 0; k < 6; k++)
+            {
+                int col = k % 3, row = k / 3;
+                int x = Ui.S(16) + col * (cellW + colGap);
+                int y = fy + row * rowStep;
+                _dinPendingLabels[k].SetBounds(x, y, cellW, Ui.S(16));
+                if (k == 2)
+                {
+                    _dinTypeSel.SetBounds(x, y + Ui.S(18), cellW, Ui.S(28));
+                }
+                else
+                {
+                    _dinPendingHosts[k].SetBounds(x, y + Ui.S(18), cellW, Ui.S(28));
+                    PlaceNumberInHost(_dinPendingHosts[k], _dinPendingNums[k], Ui.S(8), Ui.S(4));
+                }
+            }
+        }
+
+        private void LayoutDinGridCompact(int w, int h)
+        {
+            int b10 = Math.Max(Ui.S(112), _dinGive10Btn.PreferredWidth(18));
+            int b1 = Math.Max(Ui.S(104), _dinGive1Btn.PreferredWidth(18));
+            int bm = Math.Max(Ui.S(104), _dinMaxAllBtn.PreferredWidth(18));
+            int titleW = Math.Max(Ui.S(120), Ui.TextWidth(_dinGridTitle.Text ?? "", _dinGridTitle.Font) + Ui.S(10));
+            bool sameRow = titleW + bm + b1 + b10 + Ui.S(24) * 3 <= w;
+            int btnY = sameRow ? Ui.S(8) : Ui.S(34);
+            int bx = w - Ui.S(16);
+            bx -= b10; _dinGive10Btn.SetBounds(bx, btnY, b10, Ui.S(28));
+            bx -= Ui.S(8) + b1; _dinGive1Btn.SetBounds(bx, btnY, b1, Ui.S(28));
+            bx -= Ui.S(8) + bm; _dinMaxAllBtn.SetBounds(bx, btnY, bm, Ui.S(28));
+            _dinGridTitle.SetBounds(Ui.S(16), sameRow ? Ui.S(12) : Ui.S(8), Math.Max(Ui.S(80), sameRow ? bx - Ui.S(24) : titleW), Ui.S(20));
+            int gridTop = sameRow ? Ui.S(44) : Ui.S(68);
+
+            int pagerH = Ui.S(32);
+            int pagerY = h - pagerH - Ui.S(8);
+            _dinCatPager.Visible = true;
+            _dinCatPager.Labels = new[] { LangText("分类点数", "分類ポイント"), LangText("分类点数", "分類ポイント") };
+            _dinCatPager.PageCount = 2;
+            _dinCatPager.PageIndex = _dinCatPage = Math.Max(0, Math.Min(1, _dinCatPage));
+            _dinCatPager.SetBounds(Ui.S(16), pagerY, w - Ui.S(32), pagerH);
+            _dinCatPager.BringToFront();
+            _dinNote.Visible = false;
+
+            int headH = Ui.S(20);
+            int gridBottom = pagerY - Ui.S(6);
+            int rowH = Math.Max(Ui.S(26), Math.Min(Ui.S(40), (gridBottom - gridTop - headH) / 5));
+            int cols = 2, rowsPerPage = 5, perPage = cols * rowsPerPage;
+            for (int c = 0; c < 4; c++)
+            {
+                bool visCol = c < cols;
+                if (_dinColCat[c] != null) _dinColCat[c].Visible = visCol;
+                if (_dinColPoints[c] != null) _dinColPoints[c].Visible = visCol;
+                if (_dinColRank[c] != null) _dinColRank[c].Visible = visCol;
+                if (_dinColPending[c] != null) _dinColPending[c].Visible = visCol;
+            }
+            int colGap = Ui.S(12);
+            int colW = Math.Max(Ui.S(180), (w - Ui.S(32) - colGap) / cols);
+            int pointW = Ui.S(66), rankW = Ui.S(46), checkW = Ui.S(40), innerGap = Ui.S(4);
+            int nameW = Math.Max(Ui.S(64), colW - pointW - rankW - checkW - innerGap * 3);
+            for (int i = 0; i < DinCategoryCount; i++)
+            {
+                bool vis = i / perPage == _dinCatPage;
+                if (_dinCatLabels[i] != null) _dinCatLabels[i].Visible = vis;
+                if (_dinPointHosts[i] != null) _dinPointHosts[i].Visible = vis;
+                if (_dinRankHosts[i] != null) _dinRankHosts[i].Visible = vis;
+                if (_dinPendingChecks[i] != null) _dinPendingChecks[i].Visible = vis;
+                if (!vis) continue;
+                int local = i % perPage;
+                int col = local / rowsPerPage, row = local % rowsPerPage;
+                int x0 = Ui.S(16) + col * (colW + colGap);
+                int y = gridTop + headH + row * rowH;
+                int px = x0 + nameW + innerGap;
+                int rx = px + pointW + innerGap;
+                int cx = rx + rankW + innerGap;
+                if (row == 0)
+                {
+                    _dinColCat[col].SetBounds(x0, gridTop, nameW, Ui.S(18));
+                    _dinColPoints[col].SetBounds(px, gridTop, pointW, Ui.S(18));
+                    _dinColRank[col].SetBounds(rx, gridTop, rankW, Ui.S(18));
+                    _dinColPending[col].SetBounds(cx, gridTop, checkW, Ui.S(18));
+                }
+                _dinCatLabels[i].SetBounds(x0, y, nameW, rowH - Ui.S(2));
+                _dinPointHosts[i].SetBounds(px, y, pointW, rowH - Ui.S(4));
+                PlaceNumberInHost(_dinPointHosts[i], _dinPointNums[i], Ui.S(8), Ui.S(4));
+                _dinRankHosts[i].SetBounds(rx, y, rankW, rowH - Ui.S(4));
+                PlaceNumberInHost(_dinRankHosts[i], _dinRankNums[i], Ui.S(8), Ui.S(4));
+                _dinPendingChecks[i].SetBounds(cx + Ui.S(2), y, checkW, rowH - Ui.S(4));
             }
         }
 
