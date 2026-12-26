@@ -1,99 +1,72 @@
 # TOAHEX
 
-**TOAHEX** — Tales of the Abyss Save Editor
+English / [简体中文](.github/README-zh-Hans.md)
 
-- 本程序部分内容由AI辅助下基于 C# 语言进行编写，主要用于 3DS《深渊传说》(Tales of the Abyss) 的游戏存档编辑器，兼容日版、欧版、英版、翌山河人工精修汉化版，不支持其他AI汉化版。虽然这个程序借助了AI来对游戏可执行程序的存档读写函数进行相关分析，但编辑器的公式主体是经过上百个存档交叉对比并启动游戏验证的。修改的地方大多被验证是安全的，可以放心使用。
-- 未来预计兼容Remaster版....敬请期待
-- 程序对PS2版的存档支持还处于实验阶段，小部分地方没经过二次验证，理论已经跟3DS兼容性差不多
-- 目前对PS2存档迁移相对完善，能做到99.98%的数据迁移，剩余0.02%为3DS独有Flag，自定义键位和设置项则重置为3DS使用模板值
-- 程序所读取存档文件必须是未经主机唯一密钥加密，因此请使用存档管理软件(如 Checkpoint、 JKSM)以从主机中导入导出存档 .
-# 游戏机制限制的问题
-- 幸运值在战斗前被取随机数进行二次计算，存档存放的数值和游戏不统一
-- 队伍设置多个相同的角色无法开启战斗，EP039因为其差分剧情故不能启用阿修作为领队人物
-- 因游戏部分剧情跳跃可能是废弃的，因此跳跃这些地图会导致坏档，以及摄像机视角可能出现问题
-- 角色数值会在战斗前后、更换装备进行重新计算
-- 贵重品数量固定上限是1，其余物品都有其上限，金手指突破上限是循环注入，不是真的超限
-- Boss战前疑似会锁角色状态（卢克的头发可能不止一个变量控制）？故修改不会生效（存疑）
-...
-## 支持的存档类型
-| 文件类型 | 文件大小 | 说明 |
-|---------|---------|------|
-| TOA_XXX | 49120 字节 | 游戏数据存档文件 |
-| TOASYS | 1860 字节 | 系统数据存档文件 |
-## 功能特性
-### 3DS与PS2存档转换
-### 全局数据编辑
-- 金币 (Gald) 修改
-- 游戏时间修改
-- 遇敌次数 / 命中次数修改
-- 难度切换
-- Grade 修改
-- 队伍编排 & 领队设置
-- 功能解锁 (C·コア / FSチャンバー)
-- 卢克日记全开 / 道具图鉴全开
-- 赌场筹码修改
-- 主线支线跳跃功能
-### 角色编辑
-- **角色名更改**: 支持汉化版中文字库4000余字
-- **基础属性**: 等级、经验值、HP/TP、成长点数、当前称号
-- **战斗属性**: 物攻/物防/谱攻/谱防/敏捷/幸运、OVL量表、杀敌数
-- **C-Core 加成**: 各项 C-Core 属性加成编辑
-- **装备编辑**: 武器、防具、饰品×2、响律符
-- **术技编辑**: 快捷术技设置、已学习术技开关、术技使用次数
-- **AD 技能**: 88 种 AD 技能开关
-- **称号编辑**: 称号全开 / 单个称号解锁
+![License](https://img.shields.io/badge/License-GPLv3-blue.svg) ![.NET](https://img.shields.io/badge/.NET-Framework%204.8-512bd4.svg) ![Platform](https://img.shields.io/badge/Platform-Windows-informational.svg) ![Version](https://img.shields.io/badge/Version-v1.2.1-brightgreen.svg)
 
-### 道具管理
-- 全部 640 种道具数量编辑 (0~99)
-- 按类别筛选 (素材/グミ/瓶/强化道具/武器/防具/装饰品等)
-- 一键获得全部道具 / 按类别获得
-- 一键获得全部装备
+**TOAHEX** — Tales of the Abyss Save Editor, programmed in [C#](https://en.wikipedia.org/wiki/C_Sharp_%28programming_language%29).
 
-### 料理修改
-- 20 种料理习得开关
-- 各角色料理熟练度编辑 (0~255)
+Supports 3DS saves (Japanese / English / European / Yi Shan He Chinese localization), with experimental PS2 save support and bidirectional 3DS ↔ PS2 conversion.
 
-### FSチャンバー (谱石管理)
-- 各角色术技的谱石装备类型编辑
-- 四色谱石 (赤/青/緑/黄) 等级编辑 (Lv.1~6)
-- 谱石最大值设置
-- 一键全满 / 一键重置
-### 系统数据 (TOASYS)
-- 难度模式、金币、游戏时间
-- 总游戏时间、存档计数
-- 系统标志、遭遇数
-- 角色使用次数
-### 剧情跳跃
-- 基于官方Debug模式制作39章主线和近200的支线跳跃功能
-- 繆功能进度调节
-- 一键完成/重置全部支线
-### 其他功能
-- 存档校验和验证
-- 保存时自动备份 (.bak)
-- 拖拽打开存档文件
-- 键盘快捷键 (Ctrl+O 打开, Ctrl+S 保存)
-- Grade商店修改
-## 使用方法
-1. 启动 TOAHEX
-2. 通过菜单 `文件 → 打开` 或拖拽存档文件到窗口
-3. 选择 TOA_XXX 或 TOASYS 格式的存档文件
-4. 编辑各项数据
-5. 通过菜单 `文件 → 保存` 或 `Ctrl+S` 保存修改
-> ⚠️ **注意**: 编辑存档前请务必备份原始文件。虽然工具会在保存时自动创建 `.bak` 备份，但仍建议手动保留一份原始存档。
-当前程序还处于Release Preview阶段，需要备份好原始存档，以免造成数据损坏。
-+++++如果你喜欢这个项目，欢迎请我喝杯咖啡：https://ifdian.net/a/YunShuifuyao  +++++
+Supported files:
+
+* `TOA_XXX` (49,120 bytes) — main save
+* `TOASYS` (1,860 bytes) — system save
+
+TOAHEX expects save files that are not encrypted with console-specific keys. Use a savedata manager such as [Checkpoint](https://github.com/FlagBrew/Checkpoint) or [JKSM](https://github.com/J-D-K/JKSM) to import and export saves from your console.
+
+The interface is available in **中文 / English / 日本語** and can be switched at runtime.
+
+## Features
+
+* **Global** — Gald, play time, encounters, Grade, difficulty, party & leader, unlocks, casino chips, and one-click presets.
+* **Characters** — level / EXP, stats, equipment & Capacity Core (響律符), artes, AD skills, titles, cooking, and FS Chamber.
+* **Items & Shops** — all items with category filters, Grade Shop, Dean's Shop, and quick "max all" actions.
+* **Progress** — main story and side-quest jumps, custom jumps, and Mieu ability toggles.
+* **System & Conversion** — TOASYS editing, bidirectional 3DS ↔ PS2 conversion, checksum validation, automatic `.bak` backups, drag & drop, and `Ctrl+O` / `Ctrl+S` shortcuts.
+
+## Screenshots
+
+![Main Window](images/main.png)
+
+| Character | Equipment | Bag |
+| :---: | :---: | :---: |
+| ![Character](images/character.png) | ![Equipment](images/equipment.png) | ![Bag](images/bag.png) |
+
+| Progress | Grade Shop | FS Chamber |
+| :---: | :---: | :---: |
+| ![Progress](images/progress.png) | ![Grade Shop](images/shop.png) | ![FS Chamber](images/fs.png) |
+
+### 3DS ↔ PS2 Conversion
+
+![Save Conversion](images/convert.png)
+
+## Usage
+
+1. Launch TOAHEX and open a save via `File → Open`, drag & drop, or `Ctrl+O`.
+2. Edit on the Global / Character / Bag / Progress / Shop tabs.
+3. Save via `File → Save` or `Ctrl+S`; a `.bak` backup is created automatically.
+
+> **Note:** Always keep an additional backup of your original save. PS2 support and some story jumps are still experimental.
+
+## Building
+
+TOAHEX is a Windows Forms application targeting **.NET Framework 4.8**. Open `TOAHEX/TOAHEX.csproj` in Visual Studio, or build from the command line:
+
+```sh
+dotnet build TOAHEX/TOAHEX.csproj -c Release
 ```
-### 许可证
-本项目代码以 **GNU General Public License v3.0**（GPL-3.0）许可证开源。  
-您可以在仓库根目录的 [LICENSE](LICENSE) 文件中查看完整条款。
-### 使用与分发要求
-*   您可以自由地使用、修改和分发本程序，但 **任何基于本程序的衍生作品（包括修改后的版本），在公开发布或以任何形式分发时，也必须以相同的 GPL-3.0 许可证开源**，不得转为闭源或使用其他不兼容的许可证。
-*   分发本程序或衍生作品时，必须保留完整的版权声明、许可证文本及免责声明。
-*   本程序的分发 **不含任何担保**，在法律允许的最大范围内，作者不承担因使用本软件造成的任何直接或间接损失的责任。
 
-### 第三方数据与免责
-本工具 **仅供存档结构研究和个人学习参考，禁止用于任何侵犯原游戏版权的商业行为或非法用途**。使用者需自行承担使用本工具所带来的法律风险。
+The build copies `Dictory/*.txt` language dictionaries next to the executable.
 
-### 免责条款
-本软件“按原样”提供，不提供任何明示或暗示的保证，包括但不限于适销性、特定用途的适用性和不侵权的保证。  
-在任何情况下，作者或版权持有人均不对任何索赔、损害或其他责任负责，无论是在合同、侵权或其他方面，由软件或软件中的使用或其他交易引起、由此产生或与之相关。
+## Known Limitations
+
+* Luck is re-rolled by a random factor at battle start, so the stored value can differ from the in-game value.
+* Duplicate characters in the party cannot start battles; some obsolete story jumps may corrupt the save or camera.
+* Certain pre-boss locks (e.g. Luke's hair) may ignore edits; rare items are capped at 1 by the game.
+
+## License
+
+Distributed under the [GNU General Public License v3.0](LICENSE). Derivative works must be released under the same license. Provided "as is", without warranty; intended for personal save research and study only, not for commercial use.
+
+If you like this project, you can [buy me a coffee](https://ifdian.net/a/YunShuifuyao).
