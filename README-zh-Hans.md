@@ -4,6 +4,8 @@
 
 ![License](https://img.shields.io/badge/License-GPLv3-blue.svg) ![.NET](https://img.shields.io/badge/.NET-Framework%204.8-512bd4.svg) ![Platform](https://img.shields.io/badge/Platform-Windows-informational.svg) ![Version](https://img.shields.io/badge/Version-v1.2.1-brightgreen.svg)
 
+![Software](TOAHEX/Icon/File.ico) 
+
 **TOAHEX** — Tales of the Abyss Save Editor，使用 [C#](https://en.wikipedia.org/wiki/C_Sharp_%28programming_language%29) 编写。
 
 - 本程序部分内容由AI辅助下基于 C# 语言进行编写，主要用于 3DS《深渊传说》(Tales of the Abyss) 的游戏存档编辑器，兼容日版、欧版、英版、翌山河人工精修汉化版，不支持其他AI汉化版。虽然这个程序借助了AI来对游戏可执行程序的存档读写函数进行相关分析，但编辑器的公式主体是经过上百个存档交叉对比并启动游戏验证的。修改的地方大多被验证是安全的，可以放心使用。
