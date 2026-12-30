@@ -5,7 +5,7 @@ English / [简体中文](README-zh-Hans.md)
 ![License](https://img.shields.io/badge/License-GPLv3-blue.svg) ![.NET](https://img.shields.io/badge/.NET-Framework%204.8-512bd4.svg) ![Platform](https://img.shields.io/badge/Platform-Windows-informational.svg) ![Version](https://img.shields.io/badge/Version-v1.2.1-brightgreen.svg)
 
 **TOAHEX** — Tales of the Abyss Save Editor, programmed in [C#](https://en.wikipedia.org/wiki/C_Sharp_%28programming_language%29).
-| ![](TOAHEX/ICON/File.ico) |
+| ![Software](TOAHEX/Icon/File.ico) |
 Parts of this program were written with AI assistance, primarily as a save editor for 3DS *Tales of the Abyss* (Tales of the Abyss). It supports the Japanese, European, English, and Yi Shan He manually refined Chinese localizations; other AI translations are not supported. Although AI was used to analyze the game executable's save read/write functions, the editor's formulas were cross-checked against hundreds of saves and verified in-game, so most edits are validated as safe. Remaster support is planned.
 
 PS2 save support is still experimental — a few areas have not been re-verified, though in theory it is nearly as compatible as 3DS. PS2 ↔ 3DS migration is largely complete (~99.98%); the remaining 0.02% consists of 3DS-only flags, and custom key bindings / settings are reset to 3DS template values.
